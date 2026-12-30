@@ -1,0 +1,487 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Web
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.R
+import com.example.data.SubScreen
+import com.example.data.local.GeneratedProjectEntity
+import com.example.data.local.SkillEntity
+import com.example.ui.components.StatusPill
+import com.example.ui.theme.EmeraldReady
+import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.PureBlack
+import com.example.ui.theme.PureWhite
+import com.example.ui.theme.SkyInfo
+
+@Composable
+fun SkillsScreen(
+    skills: List<SkillEntity>,
+    projects: List<GeneratedProjectEntity>,
+    onOpenSubScreen: (SubScreen) -> Unit,
+    onToggleSkill: (Long, Boolean) -> Unit,
+    onDeleteSkill: (Long) -> Unit,
+    onAddCustomSkill: (name: String, desc: String, triggers: String, instructions: String) -> Unit,
+    onDeleteProject: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showCreateDialog by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .align(Alignment.TopCenter),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item(key = "hero_banner") {
+                val previewPainter = if (LocalInspectionMode.current) {
+                    painterResource(R.drawable.img_skills_banner_noir_1798660951511)
+                } else null
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 7.5f)
+                        .clip(RoundedCornerShape(22.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp))
+                ) {
+                    AsyncImage(
+                        model = R.drawable.img_skills_banner_noir_1798660951511,
+                        contentDescription = stringResource(R.string.skills_banner_desc),
+                        placeholder = previewPainter,
+                        error = previewPainter,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        PureBlack.copy(alpha = 0.92f),
+                                        PureBlack.copy(alpha = 0.65f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.CenterStart)
+                            .padding(20.dp)
+                    ) {
+                        StatusPill(label = "GOLDY STUDIO", accentColor = GoldAccent)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Skills & Builders",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = PureWhite
+                        )
+                        Text(
+                            text = "App Maker • Website Maker • GitHub Skills",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = PureWhite.copy(alpha = 0.78f)
+                        )
+                    }
+                }
+            }
+
+            item(key = "studio_actions") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FeaturedStudioCard(
+                            title = "App Maker",
+                            subtitle = "Kotlin, Flutter & RN",
+                            icon = Icons.Default.PhoneAndroid,
+                            accent = GoldAccent,
+                            onClick = { onOpenSubScreen(SubScreen.AppMaker) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("open_app_maker_card")
+                        )
+                        FeaturedStudioCard(
+                            title = "Website Maker",
+                            subtitle = "HTML + Live Preview",
+                            icon = Icons.Default.Web,
+                            accent = SkyInfo,
+                            onClick = { onOpenSubScreen(SubScreen.WebsiteMaker) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("open_website_maker_card")
+                        )
+                    }
+
+                    // GitHub Skills Importer Banner Card
+                    Surface(
+                        onClick = { onOpenSubScreen(SubScreen.GitHubSkills) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, GoldAccent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                            .testTag("open_github_skills_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(PureBlack)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(13.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Download,
+                                    contentDescription = null,
+                                    tint = PureWhite,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Add Skill from GitHub",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Search repos or paste URL to save offline skills",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            StatusPill(label = "IMPORT", accentColor = GoldAccent)
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { showCreateDialog = true },
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("create_custom_skill_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Create Custom Offline Skill")
+                    }
+                }
+            }
+
+            if (projects.isNotEmpty()) {
+                item(key = "projects_header") {
+                    Text(
+                        text = "SAVED BUILDS (${projects.size})",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = GoldAccent,
+                        modifier = Modifier.padding(top = 6.dp, start = 4.dp)
+                    )
+                }
+                items(projects.take(6), key = { "proj_${it.id}" }) { project ->
+                    Surface(
+                        onClick = { onOpenSubScreen(SubScreen.ProjectViewer(project.id)) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (project.type == "WEBSITE") Icons.Default.Web else Icons.Default.Code,
+                                contentDescription = null,
+                                tint = if (project.type == "WEBSITE") SkyInfo else GoldAccent,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(project.title, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                                Text(
+                                    "${project.type} • ${project.framework} • ${project.engineBadge}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(onClick = { onDeleteProject(project.id) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete build", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "skills_header") {
+                Text(
+                    text = "INSTALLED SKILLS (${skills.size})",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = GoldAccent,
+                    modifier = Modifier.padding(top = 8.dp, start = 4.dp)
+                )
+            }
+
+            items(skills, key = { "skill_${it.id}" }) { skill ->
+                SkillRowCard(
+                    skill = skill,
+                    onToggle = { onToggleSkill(skill.id, it) },
+                    onDelete = { onDeleteSkill(skill.id) }
+                )
+            }
+
+            item(key = "end_pad") { Spacer(Modifier.height(12.dp)) }
+        }
+    }
+
+    if (showCreateDialog) {
+        CreateCustomSkillDialog(
+            onDismiss = { showCreateDialog = false },
+            onSave = { name, desc, triggers, instructions ->
+                onAddCustomSkill(name, desc, triggers, instructions)
+                showCreateDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun FeaturedStudioCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun SkillRowCard(
+    skill: SkillEntity,
+    onToggle: (Boolean) -> Unit,
+    onDelete: () -> Unit
+) {
+    val badgeColor = when (skill.category) {
+        "GITHUB" -> SkyInfo
+        "CUSTOM" -> EmeraldReady
+        else -> GoldAccent
+    }
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.AutoAwesome,
+                    contentDescription = null,
+                    tint = badgeColor,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(skill.name, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                        Spacer(Modifier.width(8.dp))
+                        StatusPill(label = skill.category, accentColor = badgeColor)
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = skill.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2
+                    )
+                }
+                Switch(
+                    checked = skill.isEnabled,
+                    onCheckedChange = onToggle,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = PureBlack,
+                        checkedTrackColor = GoldAccent
+                    )
+                )
+            }
+            if (!skill.isBuiltIn) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Triggers: ${skill.triggerKeywords}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = onDelete) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "Remove skill",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateCustomSkillDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var triggers by remember { mutableStateOf("") }
+    var instructions by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Create Custom Skill") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Skill Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Short Description") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = triggers,
+                    onValueChange = { triggers = it },
+                    label = { Text("Trigger words (comma-separated)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = instructions,
+                    onValueChange = { instructions = it },
+                    label = { Text("Skill Instructions / Offline Reply") },
+                    minLines = 3,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSave(name, description, triggers, instructions) },
+                enabled = name.isNotBlank() && instructions.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack)
+            ) {
+                Text("Save Skill")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}

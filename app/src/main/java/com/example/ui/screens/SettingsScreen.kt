@@ -1,0 +1,394 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.outlined.OfflineBolt
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import com.example.data.AssistantLanguage
+import com.example.data.AssistantSettings
+import com.example.data.EngineMode
+import com.example.ui.components.GoldyLogoMark
+import com.example.ui.theme.EmeraldReady
+import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.GothicDisplayFontFamily
+import com.example.ui.theme.PureBlack
+import com.example.ui.theme.PureWhite
+import com.example.ui.theme.SkyInfo
+
+@Composable
+fun SettingsScreen(
+    settings: AssistantSettings,
+    onUpdateUserName: (String) -> Unit,
+    onUpdateWakeWord: (String) -> Unit,
+    onSelectLanguage: (AssistantLanguage) -> Unit,
+    onSelectEngineMode: (EngineMode) -> Unit,
+    onToggleWakeWord: (Boolean) -> Unit,
+    onToggleAutoSpeak: (Boolean) -> Unit,
+    onUpdateSpeechRate: (Float) -> Unit,
+    onUpdateSpeechPitch: (Float) -> Unit,
+    onToggleDarkTheme: (Boolean) -> Unit,
+    onTestVoice: () -> Unit,
+    onClearChat: () -> Unit,
+    onClearProjects: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var nameDraft by remember(settings.userName) { mutableStateOf(settings.userName) }
+    var wakeDraft by remember(settings.wakeWord) { mutableStateOf(settings.wakeWord) }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .align(Alignment.TopCenter),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            item(key = "header") {
+                Column {
+                    Text(
+                        text = "Settings",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "Personalize Goldy for ${settings.userName}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Identity Card
+            item(key = "identity") {
+                SettingsSectionCard(title = "Identity & Wake Phrase", icon = Icons.Default.Person) {
+                    OutlinedTextField(
+                        value = nameDraft,
+                        onValueChange = {
+                            nameDraft = it
+                            onUpdateUserName(it)
+                        },
+                        label = { Text("Your Name (Goldy replies with this)") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_user_name_input")
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = wakeDraft,
+                        onValueChange = {
+                            wakeDraft = it
+                            onUpdateWakeWord(it)
+                        },
+                        label = { Text("Wake Word") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_wake_word_input")
+                    )
+                }
+            }
+
+            // Language Selection (EN / HI / Hinglish)
+            item(key = "language") {
+                SettingsSectionCard(title = "Language", icon = Icons.Default.Language) {
+                    AssistantLanguage.entries.forEach { lang ->
+                        val selected = settings.language == lang
+                        Surface(
+                            onClick = { onSelectLanguage(lang) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) GoldAccent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .border(
+                                    1.dp,
+                                    if (selected) GoldAccent else MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .testTag("lang_option_${lang.code}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(lang.displayName, style = MaterialTheme.typography.titleSmall)
+                                    val sub = when (lang) {
+                                        AssistantLanguage.ENGLISH -> "English voice recognition & replies"
+                                        AssistantLanguage.HINDI -> "हिन्दी आवाज़ और देवनागरी जवाब"
+                                        AssistantLanguage.HINGLISH -> "Hindi + English mix (Roman script)"
+                                    }
+                                    Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (selected) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = "Selected", tint = GoldAccent)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // AI Engine Mode (Hybrid vs Offline Local Only)
+            item(key = "engine") {
+                SettingsSectionCard(title = "AI Engine Mode", icon = Icons.Outlined.OfflineBolt) {
+                    EngineMode.entries.forEach { mode ->
+                        val selected = settings.engineMode == mode
+                        val accent = if (mode == EngineMode.OFFLINE_ONLY) EmeraldReady else SkyInfo
+                        Surface(
+                            onClick = { onSelectEngineMode(mode) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .border(
+                                    1.dp,
+                                    if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .testTag("engine_option_${mode.code}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(mode.label, style = MaterialTheme.typography.titleSmall)
+                                    val desc = when (mode) {
+                                        EngineMode.HYBRID -> "Local phone commands offline + smart AI when online"
+                                        EngineMode.OFFLINE_ONLY -> "100% on-device local mode — zero cloud AI calls"
+                                    }
+                                    Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                if (selected) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = "Selected", tint = accent)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Voice & Speech Controls
+            item(key = "voice") {
+                SettingsSectionCard(title = "Voice & Speech", icon = Icons.Default.RecordVoiceOver) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Hands-free Wake Listener", style = MaterialTheme.typography.titleSmall)
+                            Text("Keep listening for \"${settings.wakeWord}\" while app is open", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = settings.wakeWordEnabled,
+                            onCheckedChange = onToggleWakeWord,
+                            colors = SwitchDefaults.colors(checkedThumbColor = PureBlack, checkedTrackColor = GoldAccent)
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Speak Replies Aloud", style = MaterialTheme.typography.titleSmall)
+                            Text("Automatically read answers to ${settings.userName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = settings.autoSpeakEnabled,
+                            onCheckedChange = onToggleAutoSpeak,
+                            colors = SwitchDefaults.colors(checkedThumbColor = PureBlack, checkedTrackColor = GoldAccent)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Speech Rate: %.1fx".format(settings.speechRate), style = MaterialTheme.typography.bodySmall)
+                    Slider(
+                        value = settings.speechRate,
+                        onValueChange = onUpdateSpeechRate,
+                        valueRange = 0.6f..1.6f,
+                        colors = SliderDefaults.colors(thumbColor = GoldAccent, activeTrackColor = GoldAccent)
+                    )
+                    Text("Voice Pitch: %.1fx".format(settings.speechPitch), style = MaterialTheme.typography.bodySmall)
+                    Slider(
+                        value = settings.speechPitch,
+                        onValueChange = onUpdateSpeechPitch,
+                        valueRange = 0.6f..1.5f,
+                        colors = SliderDefaults.colors(thumbColor = GoldAccent, activeTrackColor = GoldAccent)
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Button(
+                        onClick = onTestVoice,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("test_voice_button")
+                    ) {
+                        Icon(Icons.Default.Hearing, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Test Voice Reply")
+                    }
+                }
+            }
+
+            // Appearance & Storage
+            item(key = "appearance_storage") {
+                SettingsSectionCard(title = "Appearance & Local Data", icon = Icons.Default.DarkMode) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Obsidian Dark Theme", style = MaterialTheme.typography.titleSmall)
+                            Text("Matches Goldy's pure black & white G logo", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(
+                            checked = settings.darkTheme,
+                            onCheckedChange = onToggleDarkTheme,
+                            colors = SwitchDefaults.colors(checkedThumbColor = PureBlack, checkedTrackColor = GoldAccent)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = onClearChat,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Clear Chat")
+                        }
+                        OutlinedButton(
+                            onClick = onClearProjects,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Clear Builds")
+                        }
+                    }
+                }
+            }
+
+            // Brand About Card
+            item(key = "about") {
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = PureBlack,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GoldyLogoMark(size = 56.dp, cornerRadius = 16.dp)
+                        Spacer(Modifier.width(14.dp))
+                        Column {
+                            Text(
+                                "Goldy",
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontFamily = GothicDisplayFontFamily
+                                ),
+                                color = PureWhite
+                            )
+                            Text(
+                                "Version 1.0 • Built for ${settings.userName}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = GoldAccent
+                            )
+                            Text(
+                                "English • हिन्दी • Hinglish • Offline Ready",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PureWhite.copy(alpha = 0.72f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "bottom_pad") { Spacer(Modifier.height(12.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            }
+            Spacer(Modifier.height(12.dp))
+            content()
+        }
+    }
+}

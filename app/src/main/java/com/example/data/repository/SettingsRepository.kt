@@ -1,0 +1,62 @@
+package com.example.data.repository
+
+import android.content.Context
+import com.example.data.AssistantLanguage
+import com.example.data.AssistantSettings
+import com.example.data.EngineMode
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+class SettingsRepository(context: Context) {
+    private val prefs = context.getSharedPreferences("goldy_settings", Context.MODE_PRIVATE)
+
+    private val _settings = MutableStateFlow(load())
+    val settings: StateFlow<AssistantSettings> = _settings.asStateFlow()
+
+    private fun load(): AssistantSettings = AssistantSettings(
+        userName = prefs.getString(KEY_USER_NAME, "Faiz")?.takeIf { it.isNotBlank() } ?: "Faiz",
+        wakeWord = prefs.getString(KEY_WAKE_WORD, "Hey Goldy")?.takeIf { it.isNotBlank() } ?: "Hey Goldy",
+        language = AssistantLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AssistantLanguage.HINGLISH.code)),
+        engineMode = EngineMode.fromCode(prefs.getString(KEY_ENGINE_MODE, EngineMode.HYBRID.code)),
+        wakeWordEnabled = prefs.getBoolean(KEY_WAKE_ENABLED, false),
+        autoSpeakEnabled = prefs.getBoolean(KEY_AUTO_SPEAK, true),
+        speechRate = prefs.getFloat(KEY_SPEECH_RATE, 1.0f).coerceIn(0.6f, 1.6f),
+        speechPitch = prefs.getFloat(KEY_SPEECH_PITCH, 1.0f).coerceIn(0.6f, 1.5f),
+        darkTheme = prefs.getBoolean(KEY_DARK_THEME, true)
+    )
+
+    fun update(transform: (AssistantSettings) -> AssistantSettings) {
+        val next = transform(_settings.value)
+        val clean = next.copy(
+            userName = next.userName.trim().ifBlank { "Faiz" },
+            wakeWord = next.wakeWord.trim().ifBlank { "Hey Goldy" },
+            speechRate = next.speechRate.coerceIn(0.6f, 1.6f),
+            speechPitch = next.speechPitch.coerceIn(0.6f, 1.5f)
+        )
+        prefs.edit()
+            .putString(KEY_USER_NAME, clean.userName)
+            .putString(KEY_WAKE_WORD, clean.wakeWord)
+            .putString(KEY_LANGUAGE, clean.language.code)
+            .putString(KEY_ENGINE_MODE, clean.engineMode.code)
+            .putBoolean(KEY_WAKE_ENABLED, clean.wakeWordEnabled)
+            .putBoolean(KEY_AUTO_SPEAK, clean.autoSpeakEnabled)
+            .putFloat(KEY_SPEECH_RATE, clean.speechRate)
+            .putFloat(KEY_SPEECH_PITCH, clean.speechPitch)
+            .putBoolean(KEY_DARK_THEME, clean.darkTheme)
+            .apply()
+        _settings.value = clean
+    }
+
+    private companion object {
+        const val KEY_USER_NAME = "user_name"
+        const val KEY_WAKE_WORD = "wake_word"
+        const val KEY_LANGUAGE = "language"
+        const val KEY_ENGINE_MODE = "engine_mode"
+        const val KEY_WAKE_ENABLED = "wake_enabled"
+        const val KEY_AUTO_SPEAK = "auto_speak"
+        const val KEY_SPEECH_RATE = "speech_rate"
+        const val KEY_SPEECH_PITCH = "speech_pitch"
+        const val KEY_DARK_THEME = "dark_theme"
+    }
+}

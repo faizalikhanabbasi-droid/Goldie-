@@ -1,0 +1,6 @@
+{
+  "name": "Goldy",
+  "description": "Offline-capable multilingual voice assistant for Faiz with phone connectors, App Maker, Website Maker, and GitHub skills.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
