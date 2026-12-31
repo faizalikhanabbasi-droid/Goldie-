@@ -78,6 +78,7 @@ fun SettingsScreen(
     onUpdateWakeWord: (String) -> Unit,
     onSelectLanguage: (AssistantLanguage) -> Unit,
     onSelectEngineMode: (EngineMode) -> Unit,
+    onUpdateLocalAiEndpoint: (String) -> Unit = {},
     onSelectVoiceTone: (VoiceTone) -> Unit = {},
     onToggleAiFemaleVoice: (Boolean) -> Unit = {},
     onToggleWakeWord: (Boolean) -> Unit,
@@ -249,6 +250,34 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // Skydive Live IDE — local OpenAI-compatible LLM endpoint
+            item(key = "local_ai") {
+                SettingsSectionCard(title = "Skydive Local LLM", icon = Icons.Outlined.OfflineBolt) {
+                    Text(
+                        text = "Runs a real local model on your phone (llama-server / Ollama) with OpenAI-compatible streaming. No API key or internet needed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = settings.localAiEndpoint,
+                        onValueChange = onUpdateLocalAiEndpoint,
+                        label = { Text("Local AI endpoint") },
+                        placeholder = { Text("http://127.0.0.1:8080") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("local_ai_endpoint")
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Default: http://127.0.0.1:8080 (start with ./goldie.sh). Skydive Live IDE uses this first, then falls back to Gemini or offline starter.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 

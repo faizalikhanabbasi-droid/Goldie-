@@ -30,7 +30,9 @@ class SettingsRepository(context: Context) {
         dataPackUri = prefs.getString(KEY_DATA_PACK_URI, "").orEmpty(),
         dataPackName = prefs.getString(KEY_DATA_PACK_NAME, "").orEmpty(),
         dataPackSizeBytes = prefs.getLong(KEY_DATA_PACK_SIZE, 0L).coerceAtLeast(0L),
-        dataPackMimeType = prefs.getString(KEY_DATA_PACK_MIME, "").orEmpty()
+        dataPackMimeType = prefs.getString(KEY_DATA_PACK_MIME, "").orEmpty(),
+        localAiEndpoint = prefs.getString(KEY_LOCAL_AI_ENDPOINT, DEFAULT_LOCAL_AI_ENDPOINT)
+            ?.takeIf { it.isNotBlank() } ?: DEFAULT_LOCAL_AI_ENDPOINT
     )
 
     fun update(transform: (AssistantSettings) -> AssistantSettings) {
@@ -58,11 +60,13 @@ class SettingsRepository(context: Context) {
             .putString(KEY_DATA_PACK_NAME, clean.dataPackName)
             .putLong(KEY_DATA_PACK_SIZE, clean.dataPackSizeBytes)
             .putString(KEY_DATA_PACK_MIME, clean.dataPackMimeType)
+            .putString(KEY_LOCAL_AI_ENDPOINT, clean.localAiEndpoint.trim().ifBlank { DEFAULT_LOCAL_AI_ENDPOINT })
             .apply()
         _settings.value = clean
     }
 
     private companion object {
+        const val DEFAULT_LOCAL_AI_ENDPOINT = "http://127.0.0.1:8080"
         const val KEY_USER_NAME = "user_name"
         const val KEY_WAKE_WORD = "wake_word"
         const val KEY_LANGUAGE = "language"
@@ -78,5 +82,6 @@ class SettingsRepository(context: Context) {
         const val KEY_DATA_PACK_NAME = "data_pack_name"
         const val KEY_DATA_PACK_SIZE = "data_pack_size"
         const val KEY_DATA_PACK_MIME = "data_pack_mime"
+        const val KEY_LOCAL_AI_ENDPOINT = "local_ai_endpoint"
     }
 }

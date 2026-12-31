@@ -47,6 +47,7 @@ import com.example.engine.GoldyScreenService
 import com.example.engine.GoldyVoiceController
 import com.example.engine.InternetExplorerService
 import com.example.engine.LocalAssistantEngine
+import com.example.engine.LocalOpenAiService
 import com.example.engine.PhoneAction
 import com.example.engine.PhoneActionType
 import com.example.engine.PhoneAgentStepLog
@@ -84,6 +85,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     private val githubRepo = GitHubSkillRepository()
     private val connectorManager = PhoneConnectorManager(context)
     private val localEngine = LocalAssistantEngine(connectorManager)
+    private val localOpenAi = LocalOpenAiService()
     private val geminiService = GeminiAiService(context)
     private val dataPackManager = DataPackManager(context)
     private val automationEngine = AutomationEngine(context, connectorManager)
@@ -1312,6 +1314,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         settingsRepo.update { it.copy(engineMode = mode) }
     }
 
+    fun updateLocalAiEndpoint(endpoint: String) {
+        settingsRepo.update { it.copy(localAiEndpoint = endpoint) }
+    }
+
     fun updateAutoSpeak(enabled: Boolean) {
         settingsRepo.update { it.copy(autoSpeakEnabled = enabled) }
     }
@@ -2187,30 +2193,76 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun runLiveCoderStream(prompt: String, existingHtml: String?, stylePreset: String) {
         liveCoderJob?.cancel()
+        localOpenAi.cancel()
         val cfg = settings.value
         val startedAt = System.currentTimeMillis()
+        val localEndpoint = cfg.localAiEndpoint
         _liveCoderState.value = _liveCoderState.value.copy(
             prompt = if (existingHtml == null) prompt else _liveCoderState.value.prompt.ifBlank { prompt },
             stylePreset = stylePreset,
             htmlCode = if (existingHtml == null) "" else existingHtml,
             isStreaming = true,
-            engineBadge = if (cfg.engineMode == EngineMode.HYBRID && geminiService.isNetworkAvailable() && geminiService.isFirebaseReady()) "GEMINI" else "LOCAL",
+            engineBadge = "LOCAL LLM",
             charsPerSec = 0,
             elapsedMs = 0L,
             lineCount = if (existingHtml == null) 0 else existingHtml.count { it == '\n' } + 1,
             viewMode = LiveCoderViewMode.CODE,
-            statusMessage = if (existingHtml == null) "Streaming code live…" else "Applying edit live…",
+            statusMessage = if (existingHtml == null) "Connecting to local AI…" else "Applying edit with local AI…",
             errorMessage = null,
             savedProjectId = null
         )
 
         liveCoderJob = viewModelScope.launch {
+            var aiSuccess = false
             try {
-                val useCloud = cfg.engineMode == EngineMode.HYBRID &&
-                    geminiService.isNetworkAvailable() &&
-                    geminiService.isFirebaseReady()
-                var cloudSuccess = false
-                if (useCloud) {
+                // 1) Real on-device LLM (OpenAI-compatible llama-server / Ollama) — primary Skydive engine
+                if (localOpenAi.isAvailable(localEndpoint)) {
+                    val result = localOpenAi.streamWebsiteHtml(
+                        endpoint = localEndpoint,
+                        idea = prompt,
+                        existingHtml = existingHtml,
+                        stylePreset = stylePreset,
+                        userName = cfg.userName,
+                        onPartial = { partial ->
+                            val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                            _liveCoderState.value = _liveCoderState.value.copy(
+                                htmlCode = partial,
+                                lineCount = partial.count { it == '\n' } + 1,
+                                charsPerSec = ((partial.length * 1000L) / elapsed).toInt(),
+                                elapsedMs = elapsed,
+                                engineBadge = "LOCAL LLM",
+                                errorMessage = null
+                            )
+                        }
+                    )
+                    if (result.isSuccess) {
+                        val finalHtml = result.getOrThrow()
+                        val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                        _liveCoderState.value = _liveCoderState.value.copy(
+                            htmlCode = finalHtml,
+                            isStreaming = false,
+                            lineCount = finalHtml.count { it == '\n' } + 1,
+                            charsPerSec = ((finalHtml.length * 1000L) / elapsed).toInt(),
+                            elapsedMs = elapsed,
+                            engineBadge = "LOCAL LLM",
+                            statusMessage = "Built with local AI in ${String.format(java.util.Locale.US, "%.1f", elapsed / 1000f)}s — tap Preview or edit live!"
+                        )
+                        aiSuccess = true
+                    } else {
+                        _liveCoderState.value = _liveCoderState.value.copy(
+                            errorMessage = "Local LLM stream error: ${result.exceptionOrNull()?.localizedMessage ?: "unknown"}"
+                        )
+                    }
+                } else {
+                    _liveCoderState.value = _liveCoderState.value.copy(
+                        errorMessage = "Local LLM not reachable at $localEndpoint — run ./goldie.sh in Termux."
+                    )
+                }
+
+                // 2) Gemini cloud fallback when Firebase is configured and Hybrid mode is on
+                if (!aiSuccess && cfg.engineMode == EngineMode.HYBRID &&
+                    geminiService.isNetworkAvailable() && geminiService.isFirebaseReady()
+                ) {
                     val result = geminiService.streamWebsiteHtml(
                         idea = prompt,
                         existingHtml = existingHtml,
@@ -2218,11 +2270,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                         userName = cfg.userName,
                         onPartial = { partial ->
                             val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
-                            val cps = ((partial.length * 1000L) / elapsed).toInt()
                             _liveCoderState.value = _liveCoderState.value.copy(
                                 htmlCode = partial,
                                 lineCount = partial.count { it == '\n' } + 1,
-                                charsPerSec = cps,
+                                charsPerSec = ((partial.length * 1000L) / elapsed).toInt(),
                                 elapsedMs = elapsed,
                                 engineBadge = "GEMINI"
                             )
@@ -2239,15 +2290,12 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                             elapsedMs = elapsed,
                             statusMessage = "Built in ${String.format(java.util.Locale.US, "%.1f", elapsed / 1000f)}s — tap Preview or edit live!"
                         )
-                        cloudSuccess = true
-                    } else {
-                        _liveCoderState.value = _liveCoderState.value.copy(
-                            errorMessage = "Cloud stream unavailable — streaming offline starter instead."
-                        )
+                        aiSuccess = true
                     }
                 }
 
-                if (!cloudSuccess) {
+                // 3) Offline template starter fallback so the IDE still works without any model server
+                if (!aiSuccess) {
                     val offlineHtml = localEngine.generateWebsiteOffline(
                         prompt = if (existingHtml == null) prompt else "${_liveCoderState.value.prompt} — $prompt",
                         stylePreset = stylePreset,
@@ -2271,12 +2319,14 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
                     _liveCoderState.value = _liveCoderState.value.copy(
                         isStreaming = false,
-                        statusMessage = "Built offline in ${String.format(java.util.Locale.US, "%.1f", elapsed / 1000f)}s — tap Preview!"
+                        statusMessage = "Built offline starter in ${String.format(java.util.Locale.US, "%.1f", elapsed / 1000f)}s — start ./goldie.sh for real local AI."
                     )
                 }
             } catch (ce: CancellationException) {
+                localOpenAi.cancel()
                 throw ce
             } catch (e: Exception) {
+                localOpenAi.cancel()
                 _liveCoderState.value = _liveCoderState.value.copy(
                     isStreaming = false,
                     errorMessage = e.localizedMessage ?: "Live code stream failed.",
@@ -2289,6 +2339,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     fun stopLiveCoderStream() {
         liveCoderJob?.cancel()
         liveCoderJob = null
+        localOpenAi.cancel()
         _liveCoderState.value = _liveCoderState.value.copy(
             isStreaming = false,
             statusMessage = "Stream paused — tap Live or Preview."
@@ -2316,6 +2367,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         liveCoderJob?.cancel()
+        localOpenAi.cancel()
         phoneUseJob?.cancel()
         GoldyScreenService.onUserInterruptListener = null
         voiceController?.release()

@@ -444,28 +444,7 @@ class GeminiAiService(private val context: Context) {
         onPartial: (String) -> Unit
     ): Result<String> {
         if (!isFirebaseReady()) return Result.failure(missingFirebaseError())
-        val prompt = if (!existingHtml.isNullOrBlank()) {
-            """
-                You are Skydive Live IDE inside Goldy, updating a live single-file HTML5 website for $userName.
-                Follow-up edit request: $idea
-                Preferred style preset: $stylePreset
-
-                Current HTML file (modify it directly to fulfill the request while keeping all other working sections and JS interactivity intact):
-                $existingHtml
-
-                Output ONLY the complete updated raw HTML starting with <!DOCTYPE html> and ending with </html>. Do NOT wrap in markdown code fences.
-            """.trimIndent()
-        } else {
-            """
-                You are Skydive Live IDE inside Goldy, building a stunning single-file HTML5 website live for $userName.
-                Goal: $idea
-                Visual Style Preset: $stylePreset
-                Requirements:
-                1. Single self-contained HTML5 file with embedded <style> and <script>.
-                2. Modern mobile-first responsive design, crisp typography, hero section, rich cards/menu/features grid, interactive JavaScript controls (tabs/filters/cart/booking/modal/form), smooth CSS transitions, and clean footer.
-                3. Output ONLY raw valid HTML starting with <!DOCTYPE html> and ending with </html>. No markdown fences or explanations.
-            """.trimIndent()
-        }
+        val prompt = SkydivePrompt.buildWebsitePrompt(idea, existingHtml, stylePreset, userName)
         return try {
             val raw = runWithFallback(fallbackCodeModel, primaryCodeModel) { model ->
                 val sb = StringBuilder()
@@ -473,12 +452,7 @@ class GeminiAiService(private val context: Context) {
                     val delta = chunk.text
                     if (!delta.isNullOrEmpty()) {
                         sb.append(delta)
-                        val cleaned = sb.toString()
-                            .removePrefix("```html\n")
-                            .removePrefix("```html")
-                            .removePrefix("```\n")
-                            .removePrefix("```")
-                        onPartial(cleaned)
+                        onPartial(SkydivePrompt.cleanHtmlChunk(sb.toString()))
                     }
                 }
                 sb.toString().trim()

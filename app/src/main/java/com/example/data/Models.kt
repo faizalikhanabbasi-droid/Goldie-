@@ -179,7 +179,8 @@ data class AssistantSettings(
     val dataPackUri: String = "",
     val dataPackName: String = "",
     val dataPackSizeBytes: Long = 0L,
-    val dataPackMimeType: String = ""
+    val dataPackMimeType: String = "",
+    val localAiEndpoint: String = "http://127.0.0.1:8080"
 )
 
 sealed interface AsyncResultState<out T> {
