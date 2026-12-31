@@ -132,9 +132,14 @@ fun ConnectorsScreen(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "Real WhatsApp, Instagram DM, Email & Call controls",
+                                text = "Skydive-style voice actions: WhatsApp, SMS, DM, Email, Calls & Maps",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Try: \"Rahul ko WhatsApp pe bhejo ki main late hoon\" or \"Airport chalna hai\"",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = GoldAccent
                             )
                         }
                         StatusPill(label = "$enabledCount/${connectors.size} ON", accentColor = EmeraldReady)

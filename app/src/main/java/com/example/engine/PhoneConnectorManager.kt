@@ -435,6 +435,27 @@ class PhoneConnectorManager(private val context: Context) {
         return launchIntent(Intent(Intent.ACTION_VIEW, uri), "Maps", "Opening Maps${if (query.isNotBlank()) " for $query" else ""}.")
     }
 
+    /**
+     * Opens turn-by-turn navigation directions to a destination in Google Maps.
+     * Falls back to a generic geo: search when Google Maps is not installed.
+     */
+    fun navigateTo(destination: String): ConnectorExecutionResult {
+        val dest = destination.trim()
+        if (dest.isEmpty()) return openMaps()
+        return if (isPackageInstalled("com.google.android.apps.maps")) {
+            val url = "https://www.google.com/maps/dir/?api=1&destination=${URLEncoder.encode(dest, "UTF-8")}"
+            launchIntent(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    setPackage("com.google.android.apps.maps")
+                },
+                "Navigation",
+                "Navigating to $dest now!"
+            )
+        } else {
+            openMaps(dest)
+        }
+    }
+
     fun openYouTube(query: String = ""): ConnectorExecutionResult {
         val url = if (query.isNotBlank()) {
             "https://www.youtube.com/results?search_query=${URLEncoder.encode(query, "UTF-8")}"

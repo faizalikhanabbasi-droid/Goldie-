@@ -39,6 +39,8 @@ import com.example.engine.AutomationEngine
 import com.example.engine.AutomationMatchMode
 import com.example.engine.AutomationRule
 import com.example.engine.AutomationRunLog
+import com.example.engine.ConnectorExecutionResult
+import com.example.engine.ConnectorIntentEngine
 import com.example.engine.DataPackManager
 import com.example.engine.DataPackStatus
 import com.example.engine.FreeImageGenerator
@@ -545,6 +547,25 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     if (cfg.autoSpeakEnabled) {
                         speakWithTone(autoOutcome.reply, messageId = savedId)
+                    } else {
+                        _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+                    }
+                    return@launch
+                }
+
+                // Skydive-style agentic connectors: natural voice/text -> real phone action
+                val agenticResult = tryAgenticConnector(effectiveQuery, cfg)
+                if (agenticResult != null) {
+                    _torchRefreshTick.value += 1
+                    val savedId = repository.addMessage(
+                        role = "goldy",
+                        text = "${cfg.userName}, ${agenticResult.message}",
+                        languageCode = cfg.language.code,
+                        engineBadge = "CONNECTOR AI",
+                        connectorAction = agenticResult.actionLabel
+                    )
+                    if (cfg.autoSpeakEnabled) {
+                        speakWithTone(agenticResult.message, messageId = savedId)
                     } else {
                         _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
                     }
@@ -1316,6 +1337,55 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateLocalAiEndpoint(endpoint: String) {
         settingsRepo.update { it.copy(localAiEndpoint = endpoint) }
+    }
+
+    /**
+     * Skydive-style agentic connector execution.
+     * Understands natural Hinglish/English commands with the local LLM (or smart parser),
+     * then runs the matching enabled phone connector. Messages are prepared in the real
+     * app composer with text pre-filled (Android does not allow silent auto-sending).
+     */
+    private suspend fun tryAgenticConnector(
+        query: String,
+        cfg: AssistantSettings
+    ): ConnectorExecutionResult? {
+        if (!ConnectorIntentEngine.looksLikeConnectorCommand(query)) return null
+        val enabled = _connectorConfigMap.value
+        val localEndpoint = cfg.localAiEndpoint.takeIf { localOpenAi.isAvailable(it) }
+        val intent = ConnectorIntentEngine.parse(query, localEndpoint, enabled) ?: return null
+        val key = intent.requiredConnectorKey ?: return null
+        if (enabled[key] == false) return null
+
+        val result = when (intent.action) {
+            "WHATSAPP" -> connectorManager.sendWhatsAppMessage(
+                intent.target.ifBlank { null },
+                intent.message.ifBlank { null }
+            )
+            "SMS" -> connectorManager.openSms(
+                intent.target.ifBlank { null },
+                intent.message.ifBlank { null }
+            )
+            "INSTAGRAM" -> connectorManager.openInstagramMessage(
+                intent.target.ifBlank { null },
+                intent.message.ifBlank { null }
+            )
+            "EMAIL" -> connectorManager.openEmail(
+                subject = intent.message.take(60).ifBlank { "Message from ${cfg.userName}" },
+                body = intent.message,
+                toOrName = intent.target
+            )
+            "MAPS", "NAVIGATE" -> connectorManager.navigateTo(intent.target)
+            "CALL" -> connectorManager.placeCall(intent.target)
+            else -> return null
+        }
+        val suffix = if (intent.action in setOf("WHATSAPP", "SMS", "INSTAGRAM", "EMAIL") &&
+            intent.message.isNotBlank()
+        ) {
+            " Draft: \"${intent.message}\""
+        } else ""
+        return result.copy(
+            message = "${result.message}$suffix [${intent.source}]"
+        )
     }
 
     fun updateAutoSpeak(enabled: Boolean) {
