@@ -27,6 +27,16 @@ import com.example.data.local.SkillEntity
 import com.example.data.repository.GitHubSkillRepository
 import com.example.data.repository.GoldyRepository
 import com.example.data.repository.SettingsRepository
+import com.example.engine.AdaptiveAgentEngine
+import com.example.engine.AdaptiveAgentUiState
+import com.example.engine.AgentRunSnapshot
+import com.example.engine.AgentStep
+import com.example.engine.AgentStepStatus
+import com.example.engine.AutomationActionType
+import com.example.engine.AutomationEngine
+import com.example.engine.AutomationMatchMode
+import com.example.engine.AutomationRule
+import com.example.engine.AutomationRunLog
 import com.example.engine.DataPackManager
 import com.example.engine.DataPackStatus
 import com.example.engine.GeminiAiService
@@ -34,7 +44,13 @@ import com.example.engine.GoldyScreenService
 import com.example.engine.GoldyVoiceController
 import com.example.engine.InternetExplorerService
 import com.example.engine.LocalAssistantEngine
+import com.example.engine.PhoneAction
+import com.example.engine.PhoneActionType
+import com.example.engine.PhoneAgentStepLog
 import com.example.engine.PhoneConnectorManager
+import com.example.engine.PhoneUseParser
+import com.example.engine.PhoneUseSafetyGuard
+import com.example.engine.PhoneUseUiState
 import android.graphics.Bitmap
 import android.net.Uri
 import com.example.engine.AttachmentHelper
@@ -45,6 +61,7 @@ import com.example.ui.screens.generateStandaloneApkProjectSource
 import java.util.zip.ZipInputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -66,6 +83,8 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     private val localEngine = LocalAssistantEngine(connectorManager)
     private val geminiService = GeminiAiService(context)
     private val dataPackManager = DataPackManager(context)
+    private val automationEngine = AutomationEngine(context, connectorManager)
+    private val adaptiveAgentEngine = AdaptiveAgentEngine(context, connectorManager, dataPackManager)
 
     val settings: StateFlow<AssistantSettings> = settingsRepo.settings
 
@@ -168,6 +187,22 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     private val _dataPackStatus = MutableStateFlow(DataPackStatus())
     val dataPackStatus: StateFlow<DataPackStatus> = _dataPackStatus.asStateFlow()
 
+    // Deterministic Rule-Based AI Automation state
+    private val _automationRules = MutableStateFlow<List<AutomationRule>>(emptyList())
+    val automationRules: StateFlow<List<AutomationRule>> = _automationRules.asStateFlow()
+
+    private val _automationLogs = MutableStateFlow<List<AutomationRunLog>>(emptyList())
+    val automationLogs: StateFlow<List<AutomationRunLog>> = _automationLogs.asStateFlow()
+
+    // Adaptive Autonomous AI Agent state
+    private val _adaptiveAgentState = MutableStateFlow(AdaptiveAgentUiState())
+    val adaptiveAgentState: StateFlow<AdaptiveAgentUiState> = _adaptiveAgentState.asStateFlow()
+
+    // Real-time Phone-Use Agent (Observe -> Plan -> Act -> Verify) state
+    private val _phoneUseState = MutableStateFlow(PhoneUseUiState(serviceEnabled = GoldyScreenService.isConnected))
+    val phoneUseState: StateFlow<PhoneUseUiState> = _phoneUseState.asStateFlow()
+    private var phoneUseJob: Job? = null
+
     private var awaitingCommandAfterWake = false
     private var cloudSpeakJob: Job? = null
     private var voiceController: GoldyVoiceController? = null
@@ -260,6 +295,15 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             refreshSystemTelemetry()
+        }
+        _automationRules.value = automationEngine.loadRules()
+        _adaptiveAgentState.value = AdaptiveAgentUiState(
+            autoPilot = adaptiveAgentEngine.loadAutoPilot(),
+            memoryLessons = adaptiveAgentEngine.loadLessons(),
+            toolScores = adaptiveAgentEngine.loadToolScores()
+        )
+        GoldyScreenService.onUserInterruptListener = {
+            stopPhoneUseAgent("Paused due to system interrupt.")
         }
         if (initial.dataPackUri.isNotBlank()) {
             _dataPackStatus.value = DataPackStatus(
@@ -424,6 +468,16 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
             return
         } else if (attachment == null && hasWake) remainder else effectiveUserText
 
+        // Immediate voice/text pause when Phone-Use Agent is active
+        val normalizedStop = effectiveQuery.lowercase().trim(' ', '.', '!', '?')
+        if ((_phoneUseState.value.isRunning || _phoneUseState.value.pausedForConfirmation) &&
+            normalizedStop in listOf("stop", "cancel", "ruko", "band karo", "pause")
+        ) {
+            stopPhoneUseAgent("Stopped by voice command.")
+            if (cfg.autoSpeakEnabled) speakShortPhoneLine("Stopped.")
+            return
+        }
+
         // Consume queued attachment immediately so preview clears in chat bar
         if (attachment != null) {
             _pendingAttachment.value = null
@@ -452,6 +506,27 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
             val enabledSkills = repository.getEnabledSkills()
             if (attachment == null) {
+                // Step 1: Strictly deterministic rule-based automation check (runs before any AI)
+                val matchedRule = automationEngine.findMatchingRule(effectiveQuery, _automationRules.value)
+                if (matchedRule != null) {
+                    val autoOutcome = automationEngine.executeRule(matchedRule, effectiveQuery)
+                    _torchRefreshTick.value += 1
+                    _automationLogs.value = (listOf(autoOutcome.logEntry) + _automationLogs.value).take(20)
+                    val savedId = repository.addMessage(
+                        role = "goldy",
+                        text = autoOutcome.reply,
+                        languageCode = cfg.language.code,
+                        engineBadge = "AUTO",
+                        connectorAction = autoOutcome.actionLabel
+                    )
+                    if (cfg.autoSpeakEnabled) {
+                        speakWithTone(autoOutcome.reply, messageId = savedId)
+                    } else {
+                        _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+                    }
+                    return@launch
+                }
+
                 val localOutcome = localEngine.tryExecuteLocalCommand(
                     rawQuery = effectiveQuery,
                     userName = cfg.userName,
@@ -488,6 +563,12 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                         "CALCULATOR_STUDIO" -> openSubScreen(SubScreen.CalculatorStudio)
                         "DEEP_RESEARCH_STUDIO" -> openSubScreen(SubScreen.DeepResearchStudio)
                         "IMAGE_CREATOR_STUDIO" -> openSubScreen(SubScreen.ImageCreatorStudio)
+                        "AUTOMATION_STUDIO" -> openSubScreen(SubScreen.AutomationStudio)
+                        "ADAPTIVE_AGENT_STUDIO" -> openSubScreen(SubScreen.AdaptiveAgentStudio)
+                        "PHONE_USE_AGENT" -> {
+                            refreshPhoneUseServiceState()
+                            openSubScreen(SubScreen.PhoneUseAgent)
+                        }
                         "GITHUB_SKILLS" -> openSubScreen(SubScreen.GitHubSkills)
                         "APP_LAUNCHER" -> openSubScreen(SubScreen.AppLauncher)
                         "APK_CONVERTER" -> openSubScreen(SubScreen.ApkConverter)
@@ -1435,8 +1516,593 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         showToast("External data pack disconnected.")
     }
 
+    // ========================================================================
+    // DETERMINISTIC RULE-BASED AI AUTOMATION
+    // ========================================================================
+    fun toggleAutomationRule(ruleId: String, enabled: Boolean) {
+        val updated = _automationRules.value.map {
+            if (it.id == ruleId) it.copy(isEnabled = enabled) else it
+        }
+        _automationRules.value = updated
+        automationEngine.saveRules(updated)
+    }
+
+    fun runAutomationRule(rule: AutomationRule) {
+        viewModelScope.launch {
+            val outcome = automationEngine.executeRule(rule, rule.triggerPhrase)
+            _torchRefreshTick.value += 1
+            _automationLogs.value = (listOf(outcome.logEntry) + _automationLogs.value).take(20)
+            val cfg = settings.value
+            repository.addMessage(
+                role = "goldy",
+                text = outcome.reply,
+                languageCode = cfg.language.code,
+                engineBadge = "AUTO",
+                connectorAction = outcome.actionLabel
+            )
+            showToast(outcome.reply.take(80))
+            if (cfg.autoSpeakEnabled) {
+                speakWithTone(outcome.reply)
+            }
+        }
+    }
+
+    fun addAutomationRule(
+        title: String,
+        triggerPhrase: String,
+        matchMode: AutomationMatchMode,
+        action: AutomationActionType,
+        parameter: String,
+        fixedReply: String
+    ) {
+        val newRule = AutomationRule(
+            title = title.trim().ifBlank { triggerPhrase.trim() },
+            triggerPhrase = triggerPhrase.trim().lowercase(),
+            matchMode = matchMode,
+            action = action,
+            parameter = parameter.trim(),
+            fixedReply = fixedReply.trim(),
+            isEnabled = true,
+            isBuiltIn = false
+        )
+        val updated = listOf(newRule) + _automationRules.value
+        _automationRules.value = updated
+        automationEngine.saveRules(updated)
+        showToast("Added rule \"${newRule.title}\"")
+    }
+
+    fun deleteAutomationRule(ruleId: String) {
+        val updated = _automationRules.value.filterNot { it.id == ruleId && !it.isBuiltIn }
+        _automationRules.value = updated
+        automationEngine.saveRules(updated)
+        showToast("Automation rule deleted.")
+    }
+
+    fun resetAutomationDefaults() {
+        val defaults = automationEngine.builtInRules()
+        _automationRules.value = defaults
+        automationEngine.saveRules(defaults)
+        showToast("Default fixed rules restored.")
+    }
+
+    // ========================================================================
+    // ADAPTIVE AUTONOMOUS AI AGENT (Plan -> Execute -> Reflect -> Adapt)
+    // ========================================================================
+    fun toggleAgentAutoPilot(enabled: Boolean) {
+        adaptiveAgentEngine.saveAutoPilot(enabled)
+        _adaptiveAgentState.value = _adaptiveAgentState.value.copy(autoPilot = enabled)
+    }
+
+    fun runAdaptiveAgentGoal(goal: String) {
+        val cleanGoal = goal.trim()
+        if (cleanGoal.isEmpty()) return
+        val currentState = _adaptiveAgentState.value
+        val cfg = settings.value
+        val hasPack = _dataPackStatus.value.isConnected && _dataPackStatus.value.isTextKnowledge
+        val packName = _dataPackStatus.value.displayName.takeIf { _dataPackStatus.value.isConnected }
+
+        val initialRun = AgentRunSnapshot(goal = cleanGoal, isRunning = true)
+        _adaptiveAgentState.value = currentState.copy(activeRun = initialRun)
+
+        viewModelScope.launch {
+            val lessonTexts = currentState.memoryLessons.take(8).map { it.text }
+            val deviceCtx = adaptiveAgentEngine.buildDeviceContextSummary(packName)
+
+            var usedCloud = false
+            val plannedSteps: List<AgentStep> = if (cfg.engineMode == EngineMode.HYBRID && geminiService.isNetworkAvailable()) {
+                val cloudRaw = geminiService.planAutonomousAgentGoal(
+                    goal = cleanGoal,
+                    deviceContext = deviceCtx,
+                    learnedLessons = lessonTexts,
+                    userName = cfg.userName
+                ).getOrNull()
+                val parsed = if (!cloudRaw.isNullOrBlank()) adaptiveAgentEngine.parseCloudPlan(cloudRaw) else emptyList()
+                if (parsed.isNotEmpty()) {
+                    usedCloud = true
+                    parsed
+                } else {
+                    adaptiveAgentEngine.buildHeuristicPlan(cleanGoal, hasPack, currentState.toolScores)
+                }
+            } else {
+                adaptiveAgentEngine.buildHeuristicPlan(cleanGoal, hasPack, currentState.toolScores)
+            }
+
+            val needsConfirm = !_adaptiveAgentState.value.autoPilot && plannedSteps.any { it.tool.isExternalOrHardware }
+            val stagedRun = initialRun.copy(
+                usedCloudPlanner = usedCloud,
+                steps = plannedSteps,
+                isRunning = !needsConfirm,
+                awaitingConfirmation = needsConfirm
+            )
+            _adaptiveAgentState.value = _adaptiveAgentState.value.copy(activeRun = stagedRun)
+
+            if (!needsConfirm) {
+                executeStagedAgentPlan(stagedRun)
+            }
+        }
+    }
+
+    fun confirmPendingAgentPlan() {
+        val run = _adaptiveAgentState.value.activeRun ?: return
+        if (!run.awaitingConfirmation) return
+        val resumed = run.copy(awaitingConfirmation = false, isRunning = true)
+        _adaptiveAgentState.value = _adaptiveAgentState.value.copy(activeRun = resumed)
+        viewModelScope.launch { executeStagedAgentPlan(resumed) }
+    }
+
+    fun cancelPendingAgentPlan() {
+        val run = _adaptiveAgentState.value.activeRun ?: return
+        val skipped = run.copy(
+            awaitingConfirmation = false,
+            isRunning = false,
+            steps = run.steps.map { it.copy(status = AgentStepStatus.SKIPPED, observation = "Skipped by user") },
+            finalAnswer = "Plan skipped. You can adjust the goal or turn on Auto-Pilot for autonomous execution."
+        )
+        _adaptiveAgentState.value = _adaptiveAgentState.value.copy(activeRun = skipped)
+    }
+
+    private suspend fun executeStagedAgentPlan(stagedRun: AgentRunSnapshot) {
+        val cfg = settings.value
+        val preferHindi = cfg.language == AssistantLanguage.HINDI
+        var workingSteps = stagedRun.steps
+        var scores = _adaptiveAgentState.value.toolScores
+        val observationLines = mutableListOf<String>()
+
+        for (i in workingSteps.indices) {
+            workingSteps = workingSteps.mapIndexed { idx, s ->
+                if (idx == i) s.copy(status = AgentStepStatus.RUNNING) else s
+            }
+            _adaptiveAgentState.value = _adaptiveAgentState.value.copy(
+                activeRun = stagedRun.copy(steps = workingSteps, isRunning = true)
+            )
+
+            val step = workingSteps[i]
+            val (ok, obs) = adaptiveAgentEngine.executeStep(step, preferHindi)
+            scores = adaptiveAgentEngine.updateToolOutcome(scores, step.tool, success = ok)
+            observationLines += "${step.tool.label}: $obs"
+
+            workingSteps = workingSteps.mapIndexed { idx, s ->
+                if (idx == i) s.copy(
+                    status = if (ok) AgentStepStatus.DONE else AgentStepStatus.FAILED,
+                    observation = obs
+                ) else s
+            }
+            _adaptiveAgentState.value = _adaptiveAgentState.value.copy(
+                toolScores = scores,
+                activeRun = stagedRun.copy(steps = workingSteps, isRunning = true)
+            )
+            _torchRefreshTick.value += 1
+        }
+
+        val obsBlock = observationLines.joinToString("\n") { "- $it" }
+        val lessonTexts = _adaptiveAgentState.value.memoryLessons.take(8).map { it.text }
+        val (answer, newLesson) = if (cfg.engineMode == EngineMode.HYBRID && geminiService.isNetworkAvailable()) {
+            geminiService.synthesizeAutonomousAgentResult(
+                goal = stagedRun.goal,
+                observations = obsBlock,
+                learnedLessons = lessonTexts,
+                userName = cfg.userName,
+                language = cfg.language
+            ).getOrElse {
+                val fallback = "Completed ${workingSteps.count { it.status == AgentStepStatus.DONE }}/${workingSteps.size} steps:\n" +
+                    observationLines.joinToString("\n") { "• $it" }
+                fallback to ""
+            }
+        } else {
+            val fallback = "Completed ${workingSteps.count { it.status == AgentStepStatus.DONE }}/${workingSteps.size} autonomous steps:\n" +
+                observationLines.joinToString("\n") { "• $it" }
+            fallback to ""
+        }
+
+        var lessons = _adaptiveAgentState.value.memoryLessons
+        if (newLesson.isNotBlank()) {
+            lessons = adaptiveAgentEngine.recordLesson(lessons, newLesson, source = "Experience")
+        }
+
+        val finished = stagedRun.copy(
+            steps = workingSteps,
+            isRunning = false,
+            finalAnswer = answer,
+            learnedLesson = newLesson
+        )
+        _adaptiveAgentState.value = _adaptiveAgentState.value.copy(
+            activeRun = finished,
+            recentRuns = (listOf(finished) + _adaptiveAgentState.value.recentRuns).take(10),
+            memoryLessons = lessons,
+            toolScores = scores
+        )
+        repository.addMessage(
+            role = "goldy",
+            text = answer,
+            languageCode = cfg.language.code,
+            engineBadge = "AGENT",
+            connectorAction = "Adaptive Agent • ${workingSteps.size} steps"
+        )
+        if (cfg.autoSpeakEnabled) {
+            speakWithTone(answer.take(280))
+        }
+    }
+
+    fun submitAgentFeedback(runId: String, helpful: Boolean, note: String) {
+        val run = _adaptiveAgentState.value.activeRun?.takeIf { it.id == runId } ?: return
+        var scores = _adaptiveAgentState.value.toolScores
+        run.steps.forEach { step ->
+            scores = adaptiveAgentEngine.updateToolOutcome(
+                existing = scores,
+                tool = step.tool,
+                success = step.status == AgentStepStatus.DONE,
+                helpfulDelta = if (helpful) 1 else 0,
+                negativeDelta = if (!helpful) 1 else 0
+            )
+        }
+        var lessons = _adaptiveAgentState.value.memoryLessons
+        if (!helpful && note.isNotBlank()) {
+            lessons = adaptiveAgentEngine.recordLesson(lessons, note, source = "Feedback")
+        } else if (helpful && run.learnedLesson.isNotBlank()) {
+            lessons = adaptiveAgentEngine.recordLesson(lessons, run.learnedLesson, source = "Feedback")
+        }
+        val updatedRun = run.copy(feedbackGiven = if (helpful) 1 else -1)
+        _adaptiveAgentState.value = _adaptiveAgentState.value.copy(
+            activeRun = updatedRun,
+            memoryLessons = lessons,
+            toolScores = scores
+        )
+        showToast(if (helpful) "Agent reinforced from your feedback!" else "Lesson saved — agent will adapt next time!")
+    }
+
+    fun addAgentLesson(text: String) {
+        val updated = adaptiveAgentEngine.recordLesson(_adaptiveAgentState.value.memoryLessons, text, source = "Taught")
+        _adaptiveAgentState.value = _adaptiveAgentState.value.copy(memoryLessons = updated)
+        showToast("Lesson added to adaptive memory.")
+    }
+
+    fun deleteAgentLesson(id: String) {
+        val updated = _adaptiveAgentState.value.memoryLessons.filterNot { it.id == id }
+        adaptiveAgentEngine.saveLessons(updated)
+        _adaptiveAgentState.value = _adaptiveAgentState.value.copy(memoryLessons = updated)
+    }
+
+    fun clearAgentMemory() {
+        adaptiveAgentEngine.clearMemory()
+        _adaptiveAgentState.value = _adaptiveAgentState.value.copy(
+            memoryLessons = emptyList(),
+            toolScores = emptyList()
+        )
+        showToast("Adaptive agent memory cleared.")
+    }
+
+    // Real-time Phone-Use Agent (OBSERVE -> PLAN -> ACT -> VERIFY)
+    fun refreshPhoneUseServiceState() {
+        _phoneUseState.value = _phoneUseState.value.copy(
+            serviceEnabled = GoldyScreenService.isConnected
+        )
+    }
+
+    private fun appendPhoneStep(stepNumber: Int, phase: String, summary: String, verified: Boolean = true) {
+        val log = PhoneAgentStepLog(
+            stepNumber = stepNumber,
+            phase = phase,
+            summary = summary,
+            verified = verified
+        )
+        _phoneUseState.value = _phoneUseState.value.copy(
+            steps = (listOf(log) + _phoneUseState.value.steps).take(30)
+        )
+    }
+
+    private fun speakShortPhoneLine(text: String) {
+        val clean = text.trim().take(140)
+        if (clean.isNotBlank() && settings.value.autoSpeakEnabled) {
+            voiceController?.speak(clean)
+        }
+    }
+
+    fun observePhoneScreenNow() {
+        val service = GoldyScreenService.instance
+        if (service == null) {
+            _phoneUseState.value = _phoneUseState.value.copy(
+                serviceEnabled = false,
+                statusLine = "Enable Goldy Accessibility service to observe your screen."
+            )
+            return
+        }
+        val snapshot = service.observeScreenSnapshot()
+        _phoneUseState.value = _phoneUseState.value.copy(
+            serviceEnabled = true,
+            currentPackage = snapshot.packageName,
+            elementCount = snapshot.elements.size,
+            hasSpinner = snapshot.hasLoadingSpinner,
+            hasKeyboard = snapshot.hasKeyboardVisible,
+            hasPermissionDialog = snapshot.hasPermissionDialog,
+            statusLine = if (snapshot.isLocked) {
+                "Device is locked — unlock phone to continue."
+            } else {
+                "Observed ${snapshot.packageName} (${snapshot.elements.size} elements)."
+            }
+        )
+        appendPhoneStep(
+            stepNumber = (_phoneUseState.value.steps.maxOfOrNull { it.stepNumber } ?: 0) + 1,
+            phase = "OBSERVE",
+            summary = "${snapshot.packageName} • ${snapshot.elements.size} elements" +
+                if (snapshot.hasLoadingSpinner) " • Loading" else "" +
+                if (snapshot.hasPermissionDialog) " • Permission pop-up" else ""
+        )
+    }
+
+    fun runPhoneUseGoal(goal: String) {
+        val cleanGoal = goal.trim()
+        if (cleanGoal.isEmpty()) {
+            showToast("Enter a goal first.")
+            return
+        }
+        val service = GoldyScreenService.instance
+        if (service == null) {
+            _phoneUseState.value = _phoneUseState.value.copy(
+                serviceEnabled = false,
+                statusLine = "Enable Goldy Accessibility service first."
+            )
+            showToast("Turn on Goldy Screen Control in Accessibility Settings.")
+            return
+        }
+
+        phoneUseJob?.cancel()
+        _phoneUseState.value = _phoneUseState.value.copy(
+            serviceEnabled = true,
+            isRunning = true,
+            pausedForConfirmation = false,
+            pendingAction = null,
+            pendingGuardrailReason = "",
+            activeGoal = cleanGoal,
+            statusLine = "Starting loop…",
+            steps = emptyList()
+        )
+
+        phoneUseJob = viewModelScope.launch {
+            val cfg = settings.value
+            val previousSummaries = mutableListOf<String>()
+            var spinnerWaits = 0
+            try {
+                for (step in 1..6) {
+                    if (service.isDeviceLocked()) {
+                        appendPhoneStep(step, "GUARDRAIL", "Paused: phone is locked.", verified = false)
+                        _phoneUseState.value = _phoneUseState.value.copy(
+                            isRunning = false,
+                            statusLine = "Paused — unlock your phone to continue."
+                        )
+                        speakShortPhoneLine("Paused because your phone is locked.")
+                        return@launch
+                    }
+
+                    // 1. OBSERVE
+                    val snapshot = service.observeScreenSnapshot()
+                    _phoneUseState.value = _phoneUseState.value.copy(
+                        currentPackage = snapshot.packageName,
+                        elementCount = snapshot.elements.size,
+                        hasSpinner = snapshot.hasLoadingSpinner,
+                        hasKeyboard = snapshot.hasKeyboardVisible,
+                        hasPermissionDialog = snapshot.hasPermissionDialog,
+                        statusLine = "Step $step: Observing ${snapshot.packageName}…"
+                    )
+                    appendPhoneStep(step, "OBSERVE", "${snapshot.packageName} (${snapshot.elements.size} UI nodes)")
+
+                    // Loading spinner edge case: wait 2s and re-check instead of tapping repeatedly
+                    if (snapshot.hasLoadingSpinner && spinnerWaits < 2) {
+                        spinnerWaits += 1
+                        appendPhoneStep(step, "WAIT", "Spinner detected — waiting 2s to re-observe.")
+                        _phoneUseState.value = _phoneUseState.value.copy(statusLine = "Still loading… checking again.")
+                        delay(2_000L)
+                        continue
+                    }
+                    spinnerWaits = 0
+
+                    // Optional screenshot for multimodal planning (API 30+ only)
+                    val useCloud = cfg.engineMode == EngineMode.HYBRID && geminiService.isNetworkAvailable()
+                    val screenshot = if (useCloud) service.captureScreenshotBitmap() else null
+
+                    // 2. PLAN (strictly single-step)
+                    _phoneUseState.value = _phoneUseState.value.copy(statusLine = "Step $step: Planning next action…")
+                    val action = if (useCloud) {
+                        val aiPlan = geminiService.planNextPhoneAction(
+                            goal = cleanGoal,
+                            screenTree = snapshot.toPromptTree(),
+                            previousSteps = previousSummaries,
+                            screenshot = screenshot,
+                            userName = cfg.userName
+                        )
+                        if (aiPlan.isSuccess) {
+                            PhoneUseParser.parseActionLine(aiPlan.getOrThrow())
+                        } else {
+                            PhoneUseParser.fallbackSingleStep(snapshot, cleanGoal)
+                        }
+                    } else {
+                        PhoneUseParser.fallbackSingleStep(snapshot, cleanGoal)
+                    }
+
+                    // Recycle captured screenshot promptly to keep memory tight
+                    if (screenshot != null && !screenshot.isRecycled) {
+                        screenshot.recycle()
+                    }
+
+                    // Safety & permission guardrails
+                    val guardrailReason = PhoneUseSafetyGuard.evaluateGuardrailReason(snapshot, action, cleanGoal)
+                    if (guardrailReason != null) {
+                        appendPhoneStep(step, "GUARDRAIL", guardrailReason, verified = false)
+                        _phoneUseState.value = _phoneUseState.value.copy(
+                            isRunning = false,
+                            pausedForConfirmation = true,
+                            pendingAction = action,
+                            pendingGuardrailReason = guardrailReason,
+                            statusLine = "Paused for your confirmation."
+                        )
+                        speakShortPhoneLine(guardrailReason)
+                        return@launch
+                    }
+
+                    when (action.type) {
+                        PhoneActionType.WAIT -> {
+                            appendPhoneStep(step, "ACT", "Waiting 2s for screen load.")
+                            _phoneUseState.value = _phoneUseState.value.copy(statusLine = action.shortSpeech.ifBlank { "Waiting…" })
+                            previousSummaries.add("WAIT")
+                            delay(2_000L)
+                        }
+                        PhoneActionType.GUIDE -> {
+                            val hint = action.shortSpeech.ifBlank { action.target.ifBlank { "Check your screen for the next button." } }
+                            appendPhoneStep(step, "GUIDE", hint)
+                            _phoneUseState.value = _phoneUseState.value.copy(
+                                isRunning = false,
+                                statusLine = hint
+                            )
+                            speakShortPhoneLine(hint)
+                            return@launch
+                        }
+                        PhoneActionType.DONE -> {
+                            val doneText = action.shortSpeech.ifBlank { "Done." }
+                            appendPhoneStep(step, "VERIFY", doneText)
+                            _phoneUseState.value = _phoneUseState.value.copy(
+                                isRunning = false,
+                                statusLine = doneText
+                            )
+                            speakShortPhoneLine(doneText)
+                            return@launch
+                        }
+                        else -> {
+                            // 3. ACT (single gesture at a time)
+                            val (ok, resultText) = PhoneUseParser.executeAction(service, action)
+                            appendPhoneStep(step, "ACT", resultText, verified = ok)
+                            previousSummaries.add("${action.type.name}(${action.target}) -> $resultText")
+                            _phoneUseState.value = _phoneUseState.value.copy(statusLine = resultText)
+                            if (action.shortSpeech.isNotBlank()) speakShortPhoneLine(action.shortSpeech)
+
+                            // 4. VERIFY after brief animation wait
+                            delay(900L)
+                            val after = service.observeScreenSnapshot()
+                            _phoneUseState.value = _phoneUseState.value.copy(
+                                currentPackage = after.packageName,
+                                elementCount = after.elements.size,
+                                hasSpinner = after.hasLoadingSpinner,
+                                hasKeyboard = after.hasKeyboardVisible,
+                                hasPermissionDialog = after.hasPermissionDialog
+                            )
+                            appendPhoneStep(
+                                step,
+                                "VERIFY",
+                                if (after.packageName != snapshot.packageName || after.elements.size != snapshot.elements.size) {
+                                    "Screen updated: ${after.packageName}."
+                                } else {
+                                    "Screen checked (${after.packageName})."
+                                },
+                                verified = ok
+                            )
+                            if (!ok) {
+                                _phoneUseState.value = _phoneUseState.value.copy(
+                                    isRunning = false,
+                                    statusLine = resultText
+                                )
+                                return@launch
+                            }
+                            if (!useCloud) {
+                                _phoneUseState.value = _phoneUseState.value.copy(
+                                    isRunning = false,
+                                    statusLine = resultText
+                                )
+                                return@launch
+                            }
+                        }
+                    }
+                }
+                _phoneUseState.value = _phoneUseState.value.copy(
+                    isRunning = false,
+                    statusLine = "Paused after 6 steps for safety. Tap Run Loop to continue."
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (err: Exception) {
+                _phoneUseState.value = _phoneUseState.value.copy(
+                    isRunning = false,
+                    statusLine = err.localizedMessage ?: "Agent stopped."
+                )
+            }
+        }
+    }
+
+    fun confirmPendingPhoneAction() {
+        val pending = _phoneUseState.value.pendingAction ?: return
+        val service = GoldyScreenService.instance
+        if (service == null) {
+            cancelPendingPhoneAction()
+            return
+        }
+        val nextStep = (_phoneUseState.value.steps.maxOfOrNull { it.stepNumber } ?: 0) + 1
+        _phoneUseState.value = _phoneUseState.value.copy(
+            pausedForConfirmation = false,
+            pendingAction = null,
+            pendingGuardrailReason = ""
+        )
+        if (pending.type == PhoneActionType.ASK_CONFIRM) {
+            appendPhoneStep(nextStep, "GUIDE", "Confirmed — continue on screen or run next step.")
+            _phoneUseState.value = _phoneUseState.value.copy(statusLine = "Confirmed. Ready for next command.")
+            speakShortPhoneLine("Confirmed.")
+            return
+        }
+        val (ok, resultText) = PhoneUseParser.executeAction(service, pending)
+        appendPhoneStep(nextStep, "ACT", "Confirmed: $resultText", verified = ok)
+        _phoneUseState.value = _phoneUseState.value.copy(statusLine = resultText)
+        speakShortPhoneLine(if (ok) resultText else "Could not complete that action.")
+    }
+
+    fun cancelPendingPhoneAction() {
+        val nextStep = (_phoneUseState.value.steps.maxOfOrNull { it.stepNumber } ?: 0) + 1
+        _phoneUseState.value = _phoneUseState.value.copy(
+            pausedForConfirmation = false,
+            pendingAction = null,
+            pendingGuardrailReason = "",
+            statusLine = "Cancelled sensitive action."
+        )
+        appendPhoneStep(nextStep, "GUARDRAIL", "Cancelled by user.", verified = true)
+        speakShortPhoneLine("Cancelled.")
+    }
+
+    fun stopPhoneUseAgent(reason: String = "Stopped.") {
+        phoneUseJob?.cancel()
+        phoneUseJob = null
+        val wasActive = _phoneUseState.value.isRunning || _phoneUseState.value.pausedForConfirmation
+        _phoneUseState.value = _phoneUseState.value.copy(
+            isRunning = false,
+            pausedForConfirmation = false,
+            pendingAction = null,
+            pendingGuardrailReason = "",
+            statusLine = reason
+        )
+        if (wasActive) {
+            val nextStep = (_phoneUseState.value.steps.maxOfOrNull { it.stepNumber } ?: 0) + 1
+            appendPhoneStep(nextStep, "GUARDRAIL", reason, verified = false)
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
+        phoneUseJob?.cancel()
+        GoldyScreenService.onUserInterruptListener = null
         voiceController?.release()
         voiceController = null
     }

@@ -59,6 +59,9 @@ sealed interface SubScreen {
     data object CalculatorStudio : SubScreen
     data object DeepResearchStudio : SubScreen
     data object ImageCreatorStudio : SubScreen
+    data object AutomationStudio : SubScreen
+    data object AdaptiveAgentStudio : SubScreen
+    data object PhoneUseAgent : SubScreen
     data object GitHubSkills : SubScreen
     data object AppLauncher : SubScreen
     data object ApkConverter : SubScreen

@@ -73,15 +73,18 @@ import com.example.data.VoiceListenState
 import com.example.ui.GoldyViewModel
 import com.example.ui.components.GoldyAssistantOverlay
 import com.example.ui.components.GoldyLogoMark
+import com.example.ui.screens.AdaptiveAgentStudioScreen
 import com.example.ui.screens.ApkConverterScreen
 import com.example.ui.screens.AppLauncherSubScreen
 import com.example.ui.screens.AppMakerScreen
+import com.example.ui.screens.AutomationStudioScreen
 import com.example.ui.screens.CalculatorStudioScreen
 import com.example.ui.screens.CodingStudioScreen
 import com.example.ui.screens.ConnectorsScreen
 import com.example.ui.screens.DeepResearchStudioScreen
 import com.example.ui.screens.GitHubSkillsScreen
 import com.example.ui.screens.ImageCreatorStudioScreen
+import com.example.ui.screens.PhoneUseAgentScreen
 import com.example.ui.screens.ProjectViewerScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SkillsScreen
@@ -175,6 +178,10 @@ fun GoldyApp(
     val deepResearchState by vm.deepResearchState.collectAsStateWithLifecycle()
     val imageCreatorState by vm.imageCreatorState.collectAsStateWithLifecycle()
     val dataPackStatus by vm.dataPackStatus.collectAsStateWithLifecycle()
+    val automationRules by vm.automationRules.collectAsStateWithLifecycle()
+    val automationLogs by vm.automationLogs.collectAsStateWithLifecycle()
+    val adaptiveAgentState by vm.adaptiveAgentState.collectAsStateWithLifecycle()
+    val phoneUseState by vm.phoneUseState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -202,6 +209,7 @@ fun GoldyApp(
                 hasContactsPermission = vm.hasContactsPermission()
                 hasCallPermissions = vm.hasCallPermissions()
                 vm.refreshPermissionsState()
+                vm.refreshPhoneUseServiceState()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -470,6 +478,38 @@ fun GoldyApp(
                                 onResetState = vm::resetImageCreatorState,
                                 onBack = vm::closeSubScreen,
                                 onShowToast = vm::showToast
+                            )
+                            activeSub is SubScreen.AutomationStudio -> AutomationStudioScreen(
+                                rules = automationRules,
+                                runLogs = automationLogs,
+                                onToggleRule = vm::toggleAutomationRule,
+                                onRunRule = vm::runAutomationRule,
+                                onAddRule = vm::addAutomationRule,
+                                onDeleteRule = vm::deleteAutomationRule,
+                                onResetDefaults = vm::resetAutomationDefaults,
+                                onBack = vm::closeSubScreen
+                            )
+                            activeSub is SubScreen.AdaptiveAgentStudio -> AdaptiveAgentStudioScreen(
+                                state = adaptiveAgentState,
+                                onRunGoal = vm::runAdaptiveAgentGoal,
+                                onToggleAutoPilot = vm::toggleAgentAutoPilot,
+                                onConfirmPendingPlan = vm::confirmPendingAgentPlan,
+                                onCancelPendingPlan = vm::cancelPendingAgentPlan,
+                                onGiveFeedback = vm::submitAgentFeedback,
+                                onAddLesson = vm::addAgentLesson,
+                                onDeleteLesson = vm::deleteAgentLesson,
+                                onClearMemory = vm::clearAgentMemory,
+                                onBack = vm::closeSubScreen
+                            )
+                            activeSub is SubScreen.PhoneUseAgent -> PhoneUseAgentScreen(
+                                state = phoneUseState,
+                                onRunGoal = vm::runPhoneUseGoal,
+                                onStop = { vm.stopPhoneUseAgent("Stopped.") },
+                                onConfirmPending = vm::confirmPendingPhoneAction,
+                                onCancelPending = vm::cancelPendingPhoneAction,
+                                onObserveNow = vm::observePhoneScreenNow,
+                                onOpenAccessibilitySettings = vm::openAccessibilitySettings,
+                                onBack = vm::closeSubScreen
                             )
                             activeSub is SubScreen.WebAppPlayer -> WebAppPlayerScreen(
                                 title = activeSub.title,

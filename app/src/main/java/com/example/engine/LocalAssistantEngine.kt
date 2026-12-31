@@ -288,6 +288,48 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
                 openSubScreen = "IMAGE_CREATOR_STUDIO"
             )
         }
+        if (containsAny(lower, "ai automation", "open automation", "automation studio", "automations", "rule engine", "fixed rules", "automation rules")) {
+            return LocalCommandOutcome(
+                handled = true,
+                reply = localized(
+                    language,
+                    "Opening AI Automation for you, $userName! Predictable fixed-rule commands — runs the exact same action every time.",
+                    "ज़रूर $userName! मैं AI Automation खोल रही हूँ — फिक्स्ड रूल्स, हर बार बिल्कुल एक जैसा सटीक एक्शन।",
+                    "Bilkul $userName! AI Automation khol rahi hoon — predictable fixed rules, har baar exact same action!"
+                ),
+                engineBadge = "AUTO",
+                actionLabel = "AI Automation",
+                openSubScreen = "AUTOMATION_STUDIO"
+            )
+        }
+        if (containsAny(lower, "adaptive agent", "autonomous agent", "smart agent", "ai agent", "open agent", "intelligent agent")) {
+            return LocalCommandOutcome(
+                handled = true,
+                reply = localized(
+                    language,
+                    "Opening Adaptive AI Agent for you, $userName! Give any goal and I will plan, run tools, learn from feedback, and adapt on-the-fly.",
+                    "ज़रूर $userName! मैं Adaptive AI Agent खोल रही हूँ — कोई भी लक्ष्य बताइए, मैं खुद प्लान करके काम करूँगी और अनुभव से सीखती रहूँगी।",
+                    "Bilkul $userName! Adaptive AI Agent khol rahi hoon — koi bhi goal bolo, main plan karke tools run karungi aur feedback se seekhti rahungi!"
+                ),
+                engineBadge = "AGENT",
+                actionLabel = "Adaptive Agent",
+                openSubScreen = "ADAPTIVE_AGENT_STUDIO"
+            )
+        }
+        if (containsAny(lower, "phone use", "phone agent", "control my screen", "control screen", "screen agent", "skydive")) {
+            return LocalCommandOutcome(
+                handled = true,
+                reply = localized(
+                    language,
+                    "Opening Phone-Use Agent. Say a goal, and I will observe, act one step at a time, and pause before anything sensitive.",
+                    "Phone-Use Agent खोल रही हूँ। कोई काम बताइए, मैं एक-एक स्टेप देख कर करूँगी और ज़रूरी होने पर पहले पूछूँगी।",
+                    "Phone-Use Agent khol rahi hoon. Koi goal bolo, main screen dekh kar ek-ek step karungi aur sensitive action se pehle confirm karungi."
+                ),
+                engineBadge = "AGENT",
+                actionLabel = "Phone-Use Agent",
+                openSubScreen = "PHONE_USE_AGENT"
+            )
+        }
         if (containsAny(lower, "flirty mode", "flirty voice", "flirty tone", "flirty ban", "romantic voice")) {
             return LocalCommandOutcome(
                 handled = true,

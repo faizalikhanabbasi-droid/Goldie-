@@ -24,13 +24,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Web
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -156,6 +159,96 @@ fun SkillsScreen(
 
             item(key = "studio_actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Adaptive Autonomous AI Agent Banner Card
+                    Surface(
+                        onClick = { onOpenSubScreen(SubScreen.AdaptiveAgentStudio) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = PureBlack,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, SkyInfo.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                            .testTag("open_adaptive_agent_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(SkyInfo.copy(alpha = 0.16f))
+                                    .border(1.dp, SkyInfo.copy(alpha = 0.5f), RoundedCornerShape(13.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Psychology,
+                                    contentDescription = "Adaptive AI Agent",
+                                    tint = SkyInfo,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Adaptive AI Agent",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = PureWhite
+                                )
+                                Text(
+                                    text = "Autonomous planner • Learns & adapts from feedback",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
+                    // Phone-Use Agent Banner Card (Observe -> Plan -> Act -> Verify)
+                    Surface(
+                        onClick = { onOpenSubScreen(SubScreen.PhoneUseAgent) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = PureBlack,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, EmeraldReady.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                            .testTag("open_phone_use_agent_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(EmeraldReady.copy(alpha = 0.16f))
+                                    .border(1.dp, EmeraldReady.copy(alpha = 0.5f), RoundedCornerShape(13.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.TouchApp,
+                                    contentDescription = "Phone-Use Agent",
+                                    tint = EmeraldReady,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Phone-Use Agent",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = PureWhite
+                                )
+                                Text(
+                                    text = "Observe • Plan • Act • Verify with safety guardrails",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -247,6 +340,16 @@ fun SkillsScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("open_image_creator_card")
+                        )
+                        FeaturedStudioCard(
+                            title = "AI Automation",
+                            subtitle = "Fixed Rule Agent",
+                            icon = Icons.Default.Bolt,
+                            accent = GoldAccent,
+                            onClick = { onOpenSubScreen(SubScreen.AutomationStudio) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("open_automation_studio_card")
                         )
                     }
 
