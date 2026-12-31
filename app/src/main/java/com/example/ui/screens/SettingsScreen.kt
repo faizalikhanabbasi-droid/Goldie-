@@ -17,18 +17,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.net.Uri
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.OfflineBolt
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -54,7 +61,9 @@ import com.example.data.AssistantLanguage
 import com.example.data.AssistantSettings
 import com.example.data.EngineMode
 import com.example.data.VoiceTone
+import com.example.engine.DataPackStatus
 import com.example.ui.components.GoldyLogoMark
+import com.example.ui.components.StatusPill
 import com.example.ui.theme.EmeraldReady
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.GothicDisplayFontFamily
@@ -82,12 +91,23 @@ fun SettingsScreen(
     onOpenAccessibilitySettings: () -> Unit = {},
     onOpenDefaultAssistantSettings: () -> Unit = {},
     onOpenSmartLockSettings: () -> Unit = {},
+    dataPackStatus: DataPackStatus = DataPackStatus(),
+    onConnectDataPack: (Uri) -> Unit = {},
+    onReverifyDataPack: () -> Unit = {},
+    onDisconnectDataPack: () -> Unit = {},
     onClearChat: () -> Unit,
     onClearProjects: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var nameDraft by remember(settings.userName) { mutableStateOf(settings.userName) }
     var wakeDraft by remember(settings.wakeWord) { mutableStateOf(settings.wakeWord) }
+    val dataPackPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            onConnectDataPack(uri)
+        }
+    }
 
     Box(
         modifier = modifier
@@ -428,6 +448,142 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            // External Data Pack / OBB / Local Knowledge File
+            item(key = "external_data_pack") {
+                val badgeText = when {
+                    dataPackStatus.isVerifying -> "CHECKING"
+                    dataPackStatus.isConnected -> "CONNECTED"
+                    !dataPackStatus.uriString.isNullOrBlank() -> "MISSING"
+                    else -> "NOT LINKED"
+                }
+                val badgeColor = when {
+                    dataPackStatus.isConnected -> EmeraldReady
+                    dataPackStatus.isVerifying -> SkyInfo
+                    !dataPackStatus.uriString.isNullOrBlank() -> MaterialTheme.colorScheme.error
+                    else -> GoldAccent
+                }
+                SettingsSectionCard(title = "Data Files (OBB / Data Pack)", icon = Icons.Default.FolderOpen) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Link external downloaded data or knowledge files",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        StatusPill(label = badgeText, accentColor = badgeColor)
+                    }
+
+                    if (!dataPackStatus.uriString.isNullOrBlank() || !dataPackStatus.displayName.isNullOrBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    1.dp,
+                                    badgeColor.copy(alpha = 0.55f),
+                                    RoundedCornerShape(12.dp)
+                                )
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = dataPackStatus.displayName ?: "Linked Data File",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                val typeLabel = if (dataPackStatus.isTextKnowledge) {
+                                    "Knowledge Pack • ${dataPackStatus.indexedChunkCount} sections"
+                                } else {
+                                    "Binary / OBB Pack"
+                                }
+                                Text(
+                                    text = "${dataPackStatus.formattedSize}  •  $typeLabel",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = GoldAccent
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = dataPackStatus.statusNote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "Keep the APK small (~26 MB) and select any downloaded data file (.txt, .md, .json, .csv, .bin, .obb, .zip, .gguf) right from your phone. Goldy reconnects it automatically on launch.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = { dataPackPicker.launch(arrayOf("*/*")) },
+                        enabled = !dataPackStatus.isVerifying,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("select_data_pack_button")
+                    ) {
+                        if (dataPackStatus.isVerifying) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                color = PureBlack,
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Connecting Data File…")
+                        } else {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (dataPackStatus.uriString.isNullOrBlank()) "Select Data File" else "Change Data File"
+                            )
+                        }
+                    }
+
+                    if (!dataPackStatus.uriString.isNullOrBlank()) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            OutlinedButton(
+                                onClick = onReverifyDataPack,
+                                enabled = !dataPackStatus.isVerifying,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("reverify_data_pack_button")
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Re-check")
+                            }
+                            OutlinedButton(
+                                onClick = onDisconnectDataPack,
+                                enabled = !dataPackStatus.isVerifying,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("disconnect_data_pack_button")
+                            ) {
+                                Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Disconnect")
+                            }
+                        }
+                    }
                 }
             }
 

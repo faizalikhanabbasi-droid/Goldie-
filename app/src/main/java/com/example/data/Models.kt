@@ -171,7 +171,11 @@ data class AssistantSettings(
     val autoSpeakEnabled: Boolean = true,
     val speechRate: Float = 0.94f,
     val speechPitch: Float = 1.06f,
-    val darkTheme: Boolean = true
+    val darkTheme: Boolean = true,
+    val dataPackUri: String = "",
+    val dataPackName: String = "",
+    val dataPackSizeBytes: Long = 0L,
+    val dataPackMimeType: String = ""
 )
 
 sealed interface AsyncResultState<out T> {

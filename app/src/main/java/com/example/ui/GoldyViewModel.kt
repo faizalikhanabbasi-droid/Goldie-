@@ -27,6 +27,8 @@ import com.example.data.local.SkillEntity
 import com.example.data.repository.GitHubSkillRepository
 import com.example.data.repository.GoldyRepository
 import com.example.data.repository.SettingsRepository
+import com.example.engine.DataPackManager
+import com.example.engine.DataPackStatus
 import com.example.engine.GeminiAiService
 import com.example.engine.GoldyScreenService
 import com.example.engine.GoldyVoiceController
@@ -63,6 +65,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     private val connectorManager = PhoneConnectorManager(context)
     private val localEngine = LocalAssistantEngine(connectorManager)
     private val geminiService = GeminiAiService(context)
+    private val dataPackManager = DataPackManager(context)
 
     val settings: StateFlow<AssistantSettings> = settingsRepo.settings
 
@@ -161,6 +164,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     private val _styleRemixState = MutableStateFlow<AsyncResultState<Bitmap>>(AsyncResultState.Idle)
     val styleRemixState: StateFlow<AsyncResultState<Bitmap>> = _styleRemixState.asStateFlow()
 
+    // External Data Pack / OBB / Local Knowledge state
+    private val _dataPackStatus = MutableStateFlow(DataPackStatus())
+    val dataPackStatus: StateFlow<DataPackStatus> = _dataPackStatus.asStateFlow()
+
     private var awaitingCommandAfterWake = false
     private var cloudSpeakJob: Job? = null
     private var voiceController: GoldyVoiceController? = null
@@ -253,6 +260,19 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             refreshSystemTelemetry()
+        }
+        if (initial.dataPackUri.isNotBlank()) {
+            _dataPackStatus.value = DataPackStatus(
+                uriString = initial.dataPackUri,
+                displayName = initial.dataPackName.ifBlank { null },
+                sizeBytes = initial.dataPackSizeBytes,
+                mimeType = initial.dataPackMimeType,
+                isVerifying = true,
+                statusNote = "Reconnecting saved data pack…"
+            )
+            viewModelScope.launch {
+                _dataPackStatus.value = dataPackManager.reverify(initial.dataPackUri)
+            }
         }
     }
 
@@ -508,6 +528,12 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     } else if (attachment != null) {
                         liveWebSource = "${attachment.kind.badge} • ${attachment.displayName.take(18)}"
                     }
+                    val localMatches = if (attachment == null) {
+                        dataPackManager.searchKnowledge(effectiveQuery, maxMatches = 3)
+                    } else emptyList()
+                    if (attachment == null && localMatches.isNotEmpty() && liveWebSource == null) {
+                        liveWebSource = "Data • ${dataPackManager.cachedSourceLabel()}"
+                    }
                     val enrichedQuery = buildString {
                         append(effectiveQuery)
                         if (attachment != null) {
@@ -521,8 +547,16 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                             attachment.textExcerpt?.takeIf { it.isNotBlank() }?.let { snippet ->
                                 append("\n\nFile contents:\n$snippet")
                             }
-                        } else if (liveWebContext != null) {
-                            append("\n\nLive web info (use this accurately if helpful): $liveWebContext")
+                        } else {
+                            if (localMatches.isNotEmpty()) {
+                                append("\n\nRelevant excerpts from user's connected local data pack (${dataPackManager.cachedSourceLabel()}):\n")
+                                localMatches.forEachIndexed { idx, snippet ->
+                                    append("[${idx + 1}] $snippet\n")
+                                }
+                            }
+                            if (liveWebContext != null) {
+                                append("\n\nLive web info (use this accurately if helpful): $liveWebContext")
+                            }
                         }
                     }
                     val result = geminiService.generateAssistantReply(
@@ -598,6 +632,26 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 if (cfg.autoSpeakEnabled) {
                     speakWithTone(msg, messageId = savedId)
+                } else {
+                    _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+                }
+                return@launch
+            }
+
+            val offlineDataMatches = dataPackManager.searchKnowledge(effectiveQuery, maxMatches = 2)
+            if (offlineDataMatches.isNotEmpty()) {
+                val sourceName = dataPackManager.cachedSourceLabel()
+                val packReply = "${cfg.userName}, found this in your connected data pack ($sourceName):\n\n" +
+                    offlineDataMatches.joinToString("\n\n") { "• $it" }
+                val savedId = repository.addMessage(
+                    role = "goldy",
+                    text = packReply,
+                    languageCode = cfg.language.code,
+                    engineBadge = "DATA",
+                    connectorAction = "Data • $sourceName"
+                )
+                if (cfg.autoSpeakEnabled) {
+                    speakWithTone(packReply, messageId = savedId)
                 } else {
                     _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
                 }
@@ -1308,6 +1362,77 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetImageCreatorState() {
         _imageCreatorState.value = AsyncResultState.Idle
+    }
+
+    // ========================================================================
+    // EXTERNAL DATA PACK (OBB / LOCAL KNOWLEDGE FILE) MANAGEMENT
+    // ========================================================================
+    fun connectDataPack(uri: Uri) {
+        _dataPackStatus.value = _dataPackStatus.value.copy(
+            isVerifying = true,
+            statusNote = "Connecting and checking file…"
+        )
+        viewModelScope.launch {
+            val status = dataPackManager.connectAndInspect(uri, takePermission = true)
+            _dataPackStatus.value = status
+            if (status.isConnected) {
+                settingsRepo.update {
+                    it.copy(
+                        dataPackUri = status.uriString.orEmpty(),
+                        dataPackName = status.displayName.orEmpty(),
+                        dataPackSizeBytes = status.sizeBytes,
+                        dataPackMimeType = status.mimeType
+                    )
+                }
+                val label = status.displayName ?: "Data pack"
+                showToast("Connected: $label (${status.formattedSize})")
+            } else {
+                showToast(status.error ?: "Could not access selected file.")
+            }
+        }
+    }
+
+    fun reverifyDataPack() {
+        val currentUri = settings.value.dataPackUri
+        if (currentUri.isBlank()) {
+            _dataPackStatus.value = DataPackStatus()
+            return
+        }
+        _dataPackStatus.value = _dataPackStatus.value.copy(
+            isVerifying = true,
+            statusNote = "Re-checking connected file…"
+        )
+        viewModelScope.launch {
+            val status = dataPackManager.reverify(currentUri)
+            _dataPackStatus.value = status
+            if (status.isConnected) {
+                settingsRepo.update {
+                    it.copy(
+                        dataPackName = status.displayName.orEmpty(),
+                        dataPackSizeBytes = status.sizeBytes,
+                        dataPackMimeType = status.mimeType
+                    )
+                }
+                showToast("Verified: ${status.displayName ?: "Data pack"} (${status.formattedSize})")
+            } else {
+                showToast("Data file missing or inaccessible. Please select it again.")
+            }
+        }
+    }
+
+    fun disconnectDataPack() {
+        val currentUri = settings.value.dataPackUri
+        dataPackManager.disconnect(currentUri)
+        settingsRepo.update {
+            it.copy(
+                dataPackUri = "",
+                dataPackName = "",
+                dataPackSizeBytes = 0L,
+                dataPackMimeType = ""
+            )
+        }
+        _dataPackStatus.value = DataPackStatus()
+        showToast("External data pack disconnected.")
     }
 
     override fun onCleared() {

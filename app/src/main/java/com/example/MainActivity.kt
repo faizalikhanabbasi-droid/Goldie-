@@ -174,6 +174,7 @@ fun GoldyApp(
     val calculatorState by vm.calculatorState.collectAsStateWithLifecycle()
     val deepResearchState by vm.deepResearchState.collectAsStateWithLifecycle()
     val imageCreatorState by vm.imageCreatorState.collectAsStateWithLifecycle()
+    val dataPackStatus by vm.dataPackStatus.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -625,6 +626,10 @@ fun GoldyApp(
                                 onOpenAccessibilitySettings = vm::openAccessibilitySettings,
                                 onOpenDefaultAssistantSettings = vm::openDefaultAssistantSettings,
                                 onOpenSmartLockSettings = vm::openSmartLockSettings,
+                                dataPackStatus = dataPackStatus,
+                                onConnectDataPack = vm::connectDataPack,
+                                onReverifyDataPack = vm::reverifyDataPack,
+                                onDisconnectDataPack = vm::disconnectDataPack,
                                 onClearChat = vm::clearChatHistory,
                                 onClearProjects = vm::clearSavedProjects
                             )
