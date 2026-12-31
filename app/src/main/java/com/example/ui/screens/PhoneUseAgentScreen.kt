@@ -196,7 +196,7 @@ fun PhoneUseAgentScreen(
                         value = goalInput,
                         onValueChange = { goalInput = it },
                         label = { Text("Voice or text phone command") },
-                        placeholder = { Text("e.g., Scroll down, Open notifications, Tap Settings") },
+                        placeholder = { Text("e.g., Screen pe kya hai? • Tap Settings • Scroll down") },
                         singleLine = false,
                         minLines = 2,
                         maxLines = 3,

@@ -33,9 +33,11 @@ object SkydivePrompt {
         """.trimIndent()
     }
 
-    fun cleanHtmlChunk(raw: String): String = raw
+    fun cleanHtmlChunk(raw: String): String = raw.trim()
         .removePrefix("```html\n")
         .removePrefix("```html")
         .removePrefix("```\n")
         .removePrefix("```")
+        .removeSuffix("```")
+        .trim()
 }

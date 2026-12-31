@@ -34,6 +34,8 @@ interface VoiceCallbacks {
     fun onListeningStarted(isWakeMode: Boolean)
     fun onListeningError(message: String, shouldRestartWake: Boolean)
     fun onSpeakingStateChanged(speaking: Boolean)
+    /** User started speaking while Goldy was talking — interrupt TTS (barge-in). */
+    fun onBargeInDetected() {}
 }
 
 class GoldyVoiceController(
@@ -49,7 +51,9 @@ class GoldyVoiceController(
     private var speechRate: Float = 0.94f
     private var speechPitch: Float = 1.06f
     private var currentTone: VoiceTone = VoiceTone.NORMAL
+    @Volatile private var currentWakeWord = "goldy"
     private var isListening = false
+    @Volatile private var ttsSpeaking = false
     private var currentWakeMode = false
     private var currentSelectedVoiceName: String = "Auto"
     private var configDirty = true
@@ -171,21 +175,25 @@ class GoldyVoiceController(
     private fun setupProgressListener() {
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
+                ttsSpeaking = true
                 mainHandler.post { callbacks.onSpeakingStateChanged(true) }
             }
 
             override fun onDone(utteranceId: String?) {
+                ttsSpeaking = false
                 abandonAudioFocus()
                 mainHandler.post { callbacks.onSpeakingStateChanged(false) }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+                ttsSpeaking = false
                 abandonAudioFocus()
                 mainHandler.post { callbacks.onSpeakingStateChanged(false) }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
+                ttsSpeaking = false
                 abandonAudioFocus()
                 mainHandler.post { callbacks.onSpeakingStateChanged(false) }
             }
@@ -299,6 +307,12 @@ class GoldyVoiceController(
         }
     }
 
+    fun setWakeWord(word: String) {
+        val clean = word.trim().lowercase()
+        // "Hey Goldy" -> "goldy" so short barge-in partials also match
+        currentWakeWord = clean.substringAfterLast(' ').ifBlank { "goldy" }
+    }
+
     fun isSpeechRecognitionAvailable(): Boolean =
         SpeechRecognizer.isRecognitionAvailable(context)
 
@@ -321,7 +335,12 @@ class GoldyVoiceController(
                         callbacks.onListeningStarted(sessionWakeMode)
                     }
 
-                    override fun onBeginningOfSpeech() {}
+                    override fun onBeginningOfSpeech() {
+                        if (ttsSpeaking) {
+                            ttsSpeaking = false
+                            callbacks.onBargeInDetected()
+                        }
+                    }
 
                     override fun onRmsChanged(rmsdB: Float) {
                         callbacks.onRmsChanged(rmsdB)
@@ -365,7 +384,13 @@ class GoldyVoiceController(
                         val partial = partialResults
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull().orEmpty()
-                        if (partial.isNotBlank()) callbacks.onPartialText(partial)
+                        if (partial.isNotBlank()) {
+                            callbacks.onPartialText(partial)
+                            if (ttsSpeaking && partial.contains(currentWakeWord, ignoreCase = true)) {
+                                ttsSpeaking = false
+                                callbacks.onBargeInDetected()
+                            }
+                        }
                     }
 
                     override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -677,10 +702,12 @@ class GoldyVoiceController(
                 applyTtsConfig()
             }
             requestAudioFocus()
+            ttsSpeaking = true
             val result = runCatching {
                 tts?.speak(naturalSpeech, TextToSpeech.QUEUE_FLUSH, null, "goldy_${System.currentTimeMillis()}")
             }.getOrNull()
             if (result == null || result == TextToSpeech.ERROR) {
+                ttsSpeaking = false
                 abandonAudioFocus()
                 callbacks.onSpeakingStateChanged(false)
             }
@@ -689,6 +716,7 @@ class GoldyVoiceController(
 
     fun stopSpeaking() {
         mainHandler.post {
+            ttsSpeaking = false
             stopPlaybackOnly()
             runCatching { tts?.stop() }
             abandonAudioFocus()

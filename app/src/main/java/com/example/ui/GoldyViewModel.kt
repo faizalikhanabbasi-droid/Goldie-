@@ -57,6 +57,9 @@ import com.example.engine.PhoneConnectorManager
 import com.example.engine.PhoneUseParser
 import com.example.engine.PhoneUseSafetyGuard
 import com.example.engine.PhoneUseUiState
+import com.example.engine.ScreenAgentEngine
+import com.example.engine.ScreenSnapshot
+import com.example.engine.StudioBrainEngine
 import android.graphics.Bitmap
 import android.net.Uri
 import com.example.engine.AttachmentHelper
@@ -218,6 +221,28 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     private var awaitingCommandAfterWake = false
     private var cloudSpeakJob: Job? = null
     private var voiceController: GoldyVoiceController? = null
+    private var voiceRestartRunnable: Runnable? = null
+    private var wakeDuringSpeechRunnable: Runnable? = null
+    private var bargeInActive = false
+
+    private fun cancelVoiceRestart() {
+        voiceRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+        voiceRestartRunnable = null
+        wakeDuringSpeechRunnable?.let { mainHandler.removeCallbacks(it) }
+        wakeDuringSpeechRunnable = null
+    }
+
+    private fun scheduleVoiceRestart(delayMs: Long, wakeMode: Boolean) {
+        cancelVoiceRestart()
+        val runnable = Runnable {
+            voiceRestartRunnable = null
+            if (_voiceState.value !is VoiceListenState.Speaking) {
+                voiceController?.startListening(settings.value.language, wakeMode = wakeMode)
+            }
+        }
+        voiceRestartRunnable = runnable
+        mainHandler.postDelayed(runnable, delayMs)
+    }
 
     private val voiceCallbacks = object : VoiceCallbacks {
         override fun onRmsChanged(rmsDb: Float) {
@@ -247,46 +272,54 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
             _rmsLevel.value = 0f
             if (shouldRestartWake && settings.value.wakeWordEnabled) {
                 _voiceState.value = VoiceListenState.WakeListening
-                mainHandler.postDelayed({
-                    if (settings.value.wakeWordEnabled && _voiceState.value !is VoiceListenState.Speaking) {
-                        voiceController?.startListening(settings.value.language, wakeMode = true)
-                    }
-                }, 900L)
+                scheduleVoiceRestart(350L, wakeMode = true)
             } else if (settings.value.wakeWordEnabled && !awaitingCommandAfterWake) {
                 // After an active command times out with no speech, return smoothly to passive wake listening
                 _voiceState.value = VoiceListenState.WakeListening
-                mainHandler.postDelayed({
-                    if (settings.value.wakeWordEnabled && _voiceState.value !is VoiceListenState.Speaking) {
-                        voiceController?.startListening(settings.value.language, wakeMode = true)
-                    }
-                }, 900L)
+                scheduleVoiceRestart(350L, wakeMode = true)
             } else {
                 _voiceState.value = VoiceListenState.Error(message)
             }
         }
 
+        override fun onBargeInDetected() {
+            bargeInActive = true
+            cancelVoiceRestart()
+            _partialTranscript.value = ""
+            _voiceState.value = VoiceListenState.ActiveListening
+            mainHandler.post { voiceController?.stopSpeaking() }
+        }
+
         override fun onSpeakingStateChanged(speaking: Boolean) {
             if (speaking) {
+                bargeInActive = false
                 _voiceState.value = VoiceListenState.Speaking
+                // Keep a wake-word ear open while Goldy speaks so user can interrupt hands-free
+                if (settings.value.wakeWordEnabled) {
+                    wakeDuringSpeechRunnable = Runnable {
+                        wakeDuringSpeechRunnable = null
+                        if (_voiceState.value is VoiceListenState.Speaking) {
+                            voiceController?.startListening(settings.value.language, wakeMode = true)
+                        }
+                    }
+                    mainHandler.postDelayed(wakeDuringSpeechRunnable, 240L)
+                }
             } else {
                 _speakingMessageId.value = null
+                if (bargeInActive) {
+                    bargeInActive = false
+                    return
+                }
+                cancelVoiceRestart()
                 if (awaitingCommandAfterWake) {
                     awaitingCommandAfterWake = false
                     _voiceState.value = VoiceListenState.ActiveListening
-                    mainHandler.postDelayed({
-                        voiceController?.startListening(settings.value.language, wakeMode = false)
-                    }, 220L)
-                } else if (_voiceState.value is VoiceListenState.Speaking) {
-                    if (settings.value.wakeWordEnabled) {
-                        _voiceState.value = VoiceListenState.WakeListening
-                        mainHandler.postDelayed({
-                            if (settings.value.wakeWordEnabled) {
-                                voiceController?.startListening(settings.value.language, wakeMode = true)
-                            }
-                        }, 450L)
-                    } else {
-                        _voiceState.value = VoiceListenState.Idle
-                    }
+                    scheduleVoiceRestart(120L, wakeMode = false)
+                } else if (settings.value.wakeWordEnabled) {
+                    _voiceState.value = VoiceListenState.WakeListening
+                    scheduleVoiceRestart(180L, wakeMode = true)
+                } else {
+                    _voiceState.value = VoiceListenState.Idle
                 }
             }
         }
@@ -296,6 +329,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         voiceController = GoldyVoiceController(context, voiceCallbacks)
         val initial = settings.value
         voiceController?.updateVoiceSettings(initial.language, initial.speechRate, initial.speechPitch, initial.voiceTone)
+        voiceController?.setWakeWord(initial.wakeWord)
+        viewModelScope.launch {
+            settings.collect { s -> voiceController?.setWakeWord(s.wakeWord) }
+        }
 
         viewModelScope.launch {
             repository.seedBuiltInSkillsIfNeeded()
@@ -393,6 +430,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopVoice() {
         cloudSpeakJob?.cancel()
+        cancelVoiceRestart()
         awaitingCommandAfterWake = false
         voiceController?.stopListening()
         voiceController?.stopSpeaking()
@@ -572,6 +610,11 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
+                // Gemini/Skydive-style screen access: read the UI tree or control it via local LLM
+                if (handleScreenCommand(effectiveQuery, cfg)) {
+                    return@launch
+                }
+
                 val localOutcome = localEngine.tryExecuteLocalCommand(
                     rawQuery = effectiveQuery,
                     userName = cfg.userName,
@@ -638,8 +681,71 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
 
+            // PRIMARY BRAIN: real streaming answers from the on-device LLM (no internet / API key needed)
+            if (attachment == null && localOpenAi.isAvailable(cfg.localAiEndpoint)) {
+                _streamingReply.value = ""
+                try {
+                    val needsWeb = effectiveQuery.contains("search", ignoreCase = true) ||
+                        effectiveQuery.contains("latest", ignoreCase = true) ||
+                        effectiveQuery.contains("news", ignoreCase = true) ||
+                        effectiveQuery.contains("weather", ignoreCase = true) ||
+                        effectiveQuery.contains("research", ignoreCase = true) ||
+                        effectiveQuery.contains("internet par", ignoreCase = true)
+                    val webInfo = if (needsWeb) {
+                        InternetExplorerService.searchLiveWeb(
+                            rawQuery = effectiveQuery,
+                            preferHindi = cfg.language == AssistantLanguage.HINDI
+                        )
+                    } else null
+                    val knowledge = dataPackManager.searchKnowledge(effectiveQuery, maxMatches = 3)
+                    val context = buildString {
+                        if (webInfo != null) append("Live web: ${webInfo.title}: ${webInfo.summary}\n")
+                        if (knowledge.isNotEmpty()) {
+                            append("User's local knowledge:\n")
+                            knowledge.forEachIndexed { idx, s -> append("[${idx + 1}] $s\n") }
+                        }
+                    }
+                    val userPrompt = if (context.isNotBlank()) {
+                        "$effectiveQuery\n\n<CONTEXT>\n${context.take(1800)}\n</CONTEXT>"
+                    } else effectiveQuery
+                    val localReply = localOpenAi.streamText(
+                        endpoint = cfg.localAiEndpoint,
+                        systemPrompt = StudioBrainEngine.chatSystemPrompt(cfg),
+                        userPrompt = userPrompt,
+                        temperature = 0.35,
+                        maxTokens = 550,
+                        onPartial = { partial -> _streamingReply.value = partial }
+                    )
+                    _streamingReply.value = null
+                    if (localReply.isSuccess) {
+                        val reply = localReply.getOrThrow()
+                        val savedId = repository.addMessage(
+                            role = "goldy",
+                            text = reply,
+                            languageCode = cfg.language.code,
+                            engineBadge = "LOCAL LLM",
+                            connectorAction = webInfo?.title?.take(24)?.let { "Web • $it" }
+                        )
+                        if (cfg.autoSpeakEnabled) {
+                            speakWithTone(reply, messageId = savedId)
+                        } else {
+                            _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+                        }
+                        return@launch
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    android.util.Log.w("GoldyViewModel", "Local LLM chat failed, trying fallback", e)
+                } finally {
+                    _streamingReply.value = null
+                }
+            }
+
             // Use Live Internet Explorer + Cloud Gemini AI (multimodal if attachment present) in Hybrid mode when online
-            val canUseCloud = cfg.engineMode == EngineMode.HYBRID && geminiService.isNetworkAvailable()
+            val canUseCloud = cfg.engineMode == EngineMode.HYBRID &&
+                geminiService.isFirebaseReady() &&
+                geminiService.isNetworkAvailable()
             if (canUseCloud) {
                 _streamingReply.value = ""
                 var liveWebContext: String? = null
@@ -835,17 +941,30 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
      * Uses Gemini 3.1 Flash TTS expressive female voice when enabled and online in Hybrid mode;
      * falls back smoothly to the tuned female Google TTS voice when offline or on timeout.
      */
+    /** Keep spoken replies crisp and natural while the chat keeps the full answer. */
+    private fun shortenForVoice(raw: String): String {
+        val clean = raw.replace(Regex("(?m)^#{1,6}\\s*"), "")
+            .replace(Regex("[*_`>#]"), "")
+            .replace(Regex("https?://\\S+"), "link")
+            .trim()
+        if (clean.length <= 240) return clean
+        val firstSentences = Regex("(?<=[.!?।])\\s+").split(clean)
+            .take(2).joinToString(" ").trim()
+        return firstSentences.ifBlank { clean.take(240) }.take(280)
+    }
+
     private fun speakWithTone(text: String, messageId: Long? = null) {
         cloudSpeakJob?.cancel()
         voiceController?.stopSpeaking()
         _speakingMessageId.value = messageId
         val cfg = settings.value
+        val spokenText = shortenForVoice(text)
         val useCloudVoice = cfg.useAiFemaleVoice &&
             cfg.engineMode == EngineMode.HYBRID &&
             geminiService.isNetworkAvailable()
 
         if (!useCloudVoice) {
-            voiceController?.speak(text)
+            voiceController?.speak(spokenText)
             return
         }
 
@@ -853,16 +972,16 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
             _voiceState.value = VoiceListenState.Speaking
             val audioResult = withTimeoutOrNull(3500L) {
                 geminiService.synthesizeFemaleVoice(
-                    text = text,
+                    text = spokenText,
                     tone = cfg.voiceTone,
                     language = cfg.language
                 )
             }
             if (audioResult != null && audioResult.isSuccess) {
                 val (bytes, mimeType) = audioResult.getOrThrow()
-                voiceController?.playGeneratedAudio(bytes, mimeType, fallbackText = text)
+                voiceController?.playGeneratedAudio(bytes, mimeType, fallbackText = spokenText)
             } else {
-                voiceController?.speak(text)
+                voiceController?.speak(spokenText)
             }
         }
     }
@@ -1093,17 +1212,41 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         _appMakerState.value = AsyncResultState.Loading
         viewModelScope.launch {
             var engine = "LOCAL"
-            val code = if (cfg.engineMode == EngineMode.HYBRID && geminiService.isNetworkAvailable()) {
-                val aiRes = geminiService.generateAppCode(cleanIdea, framework, cfg.userName)
-                if (aiRes.isSuccess) {
-                    engine = "GEMINI"
-                    aiRes.getOrThrow()
-                } else {
-                    _toastMessage.value = "AI unavailable; generated offline starter instead."
-                    localEngine.generateAppOffline(cleanIdea, framework, cfg.userName)
+            val localReady = localOpenAi.isAvailable(cfg.localAiEndpoint)
+            val code = when {
+                localReady -> {
+                    val (system, user) = StudioBrainEngine.appPrompts(cleanIdea, framework, cfg.userName)
+                    val res = localOpenAi.chatOnce(
+                        endpoint = cfg.localAiEndpoint,
+                        systemPrompt = system,
+                        userPrompt = user,
+                        temperature = 0.3,
+                        maxTokens = 3072,
+                        readTimeoutSeconds = 240L
+                    )
+                    if (res.isSuccess) {
+                        engine = "LOCAL LLM"
+                        val raw = res.getOrThrow()
+                        if (raw.contains("<!DOCTYPE html", ignoreCase = true) || raw.contains("<html", ignoreCase = true)) {
+                            SkydivePrompt.cleanHtmlChunk(raw)
+                        } else LocalOpenAiService.cleanText(raw)
+                    } else {
+                        _toastMessage.value = "Local studio unavailable; generated offline starter instead."
+                        localEngine.generateAppOffline(cleanIdea, framework, cfg.userName)
+                    }
                 }
-            } else {
-                localEngine.generateAppOffline(cleanIdea, framework, cfg.userName)
+                cfg.engineMode == EngineMode.HYBRID &&
+                    geminiService.isFirebaseReady() && geminiService.isNetworkAvailable() -> {
+                    val aiRes = geminiService.generateAppCode(cleanIdea, framework, cfg.userName)
+                    if (aiRes.isSuccess) {
+                        engine = "GEMINI"
+                        aiRes.getOrThrow()
+                    } else {
+                        _toastMessage.value = "AI unavailable; generated offline starter instead."
+                        localEngine.generateAppOffline(cleanIdea, framework, cfg.userName)
+                    }
+                }
+                else -> localEngine.generateAppOffline(cleanIdea, framework, cfg.userName)
             }
 
             val project = GeneratedProjectEntity(
@@ -1130,17 +1273,38 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         _websiteMakerState.value = AsyncResultState.Loading
         viewModelScope.launch {
             var engine = "LOCAL"
-            val html = if (cfg.engineMode == EngineMode.HYBRID && geminiService.isNetworkAvailable()) {
-                val aiRes = geminiService.generateWebsiteHtml(cleanIdea, stylePreset, cfg.userName)
-                if (aiRes.isSuccess) {
-                    engine = "GEMINI"
-                    aiRes.getOrThrow()
-                } else {
-                    _toastMessage.value = "AI unavailable; generated offline responsive site instead."
-                    localEngine.generateWebsiteOffline(cleanIdea, stylePreset, cfg.userName)
+            val localReady = localOpenAi.isAvailable(cfg.localAiEndpoint)
+            val html = when {
+                localReady -> {
+                    val (system, user) = StudioBrainEngine.websitePrompts(cleanIdea, stylePreset, cfg.userName)
+                    val res = localOpenAi.chatOnce(
+                        endpoint = cfg.localAiEndpoint,
+                        systemPrompt = system,
+                        userPrompt = user,
+                        temperature = 0.3,
+                        maxTokens = 3072,
+                        readTimeoutSeconds = 240L
+                    )
+                    if (res.isSuccess && res.getOrThrow().contains("<html", ignoreCase = true)) {
+                        engine = "LOCAL LLM"
+                        SkydivePrompt.cleanHtmlChunk(res.getOrThrow())
+                    } else {
+                        _toastMessage.value = "Local studio unavailable; generated offline responsive site instead."
+                        localEngine.generateWebsiteOffline(cleanIdea, stylePreset, cfg.userName)
+                    }
                 }
-            } else {
-                localEngine.generateWebsiteOffline(cleanIdea, stylePreset, cfg.userName)
+                cfg.engineMode == EngineMode.HYBRID &&
+                    geminiService.isFirebaseReady() && geminiService.isNetworkAvailable() -> {
+                    val aiRes = geminiService.generateWebsiteHtml(cleanIdea, stylePreset, cfg.userName)
+                    if (aiRes.isSuccess) {
+                        engine = "GEMINI"
+                        aiRes.getOrThrow()
+                    } else {
+                        _toastMessage.value = "AI unavailable; generated offline responsive site instead."
+                        localEngine.generateWebsiteOffline(cleanIdea, stylePreset, cfg.userName)
+                    }
+                }
+                else -> localEngine.generateWebsiteOffline(cleanIdea, stylePreset, cfg.userName)
             }
 
             val project = GeneratedProjectEntity(
@@ -1388,6 +1552,72 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /**
+     * Screen Companion: read what's on the active screen with the local LLM,
+     * or run a guarded single-step/multi-step phone action from a spoken command.
+     */
+    private suspend fun handleScreenCommand(query: String, cfg: AssistantSettings): Boolean {
+        val isControl = ScreenAgentEngine.looksLikeScreenControl(query)
+        val isRead = !isControl && ScreenAgentEngine.looksLikeScreenRead(query)
+        if (!isControl && !isRead) return false
+        val service = GoldyScreenService.instance
+        if (service == null || service.isDeviceLocked()) {
+            val msg = if (service == null) {
+                "${cfg.userName}, turn on Goldy Screen Companion in Android Accessibility Settings so I can see and control your screen."
+            } else {
+                "${cfg.userName}, unlock your phone first so I can read the screen."
+            }
+            val savedId = repository.addMessage(
+                role = "goldy", text = msg, languageCode = cfg.language.code,
+                engineBadge = "SCREEN AI", connectorAction = "Accessibility Needed"
+            )
+            if (service == null) openAccessibilitySettings()
+            if (cfg.autoSpeakEnabled) speakWithTone(msg, savedId)
+            return true
+        }
+
+        if (isControl) {
+            val goal = ScreenAgentEngine.extractControlGoal(query)
+            val savedId = repository.addMessage(
+                role = "goldy", text = "${cfg.userName}, kar rahi hoon: $goal",
+                languageCode = cfg.language.code, engineBadge = "SCREEN AI",
+                connectorAction = "Screen Control"
+            )
+            if (cfg.autoSpeakEnabled) speakShortPhoneLine("On it — $goal")
+            else _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+            runPhoneUseGoal(goal)
+            return true
+        }
+
+        val snapshot = service.observeScreenSnapshot()
+        val localReady = localOpenAi.isAvailable(cfg.localAiEndpoint)
+        val reply = if (localReady) {
+            ScreenAgentEngine.readScreen(
+                localOpenAi = localOpenAi,
+                endpoint = cfg.localAiEndpoint,
+                query = query,
+                snapshot = snapshot,
+                userName = cfg.userName,
+                language = cfg.language
+            ).getOrElse {
+                "Screen par yeh likha hai: ${service.readVisibleScreenText(700).ifBlank { "readable text nahi mila" }}"
+            }
+        } else {
+            "Screen par yeh likha hai: ${service.readVisibleScreenText(700).ifBlank { "readable text nahi mila" }}"
+        }
+        val savedId = repository.addMessage(
+            role = "goldy", text = reply.take(1400), languageCode = cfg.language.code,
+            engineBadge = if (localReady) "SCREEN AI" else "SCREEN READER",
+            connectorAction = "Screen • ${snapshot.packageName.substringAfterLast('.')}"
+        )
+        if (cfg.autoSpeakEnabled) {
+            speakWithTone(reply, savedId)
+        } else {
+            _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+        }
+        return true
+    }
+
     fun updateAutoSpeak(enabled: Boolean) {
         settingsRepo.update { it.copy(autoSpeakEnabled = enabled) }
     }
@@ -1541,21 +1771,63 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun runDeepResearch(topic: String) {
+        val cleanTopic = topic.trim()
+        if (cleanTopic.isBlank()) return
         viewModelScope.launch {
             _deepResearchState.value = AsyncResultState.Loading
             val cfg = settings.value
-            if (cfg.engineMode == EngineMode.HYBRID && geminiService.isNetworkAvailable()) {
-                val web = InternetExplorerService.searchLiveWeb(topic, preferHindi = cfg.language == AssistantLanguage.HINDI)
-                val webCtx = if (web != null) "${web.title}: ${web.summary}" else "Knowledge dossier on $topic"
-                geminiService.conductDeepResearch(topic, webCtx, cfg.userName)
+
+            // Multi-angle live web gathering (free public APIs, no key required)
+            val sources = if (geminiService.isNetworkAvailable()) {
+                listOf(cleanTopic, "$cleanTopic overview facts", "$cleanTopic latest trends benefits")
+                    .mapNotNull { q ->
+                        InternetExplorerService.searchLiveWeb(
+                            rawQuery = q,
+                            preferHindi = cfg.language == AssistantLanguage.HINDI
+                        )
+                    }
+                    .distinctBy { it.sourceUrl ?: it.title }
+                    .take(4)
+            } else emptyList()
+            val sourceDigest = sources.joinToString("\n\n") { s ->
+                "${s.title}${if (s.sourceUrl != null) " (${s.sourceUrl})" else ""}: ${s.summary}"
+            }.ifBlank { "No live web results available; use well-established general knowledge about $cleanTopic." }
+            val fallbackSources = sources.mapNotNull { s ->
+                listOfNotNull(s.title, s.sourceUrl).joinToString(" — ").takeIf { it.isNotBlank() }
+            }
+
+            // Synthesize a structured cited report with the local LLM first
+            if (localOpenAi.isAvailable(cfg.localAiEndpoint)) {
+                val (system, user) = StudioBrainEngine.deepResearchPrompts(cleanTopic, sourceDigest, cfg.userName)
+                val res = localOpenAi.chatOnce(
+                    endpoint = cfg.localAiEndpoint,
+                    systemPrompt = system,
+                    userPrompt = user,
+                    temperature = 0.2,
+                    maxTokens = 1400,
+                    readTimeoutSeconds = 150L
+                )
+                if (res.isSuccess) {
+                    _deepResearchState.value = AsyncResultState.Success(
+                        StudioBrainEngine.parseDeepResearch(res.getOrThrow(), cleanTopic, fallbackSources)
+                    )
+                    return@launch
+                }
+            }
+            if (cfg.engineMode == EngineMode.HYBRID &&
+                geminiService.isFirebaseReady() && geminiService.isNetworkAvailable()
+            ) {
+                geminiService.conductDeepResearch(cleanTopic, sourceDigest, cfg.userName)
                     .onSuccess { res -> _deepResearchState.value = AsyncResultState.Success(res) }
                     .onFailure {
-                        val offlineRes = localEngine.processDeepResearchOffline(topic, cfg.userName)
-                        _deepResearchState.value = AsyncResultState.Success(offlineRes)
+                        _deepResearchState.value = AsyncResultState.Success(
+                            localEngine.processDeepResearchOffline(cleanTopic, cfg.userName)
+                        )
                     }
             } else {
-                val offlineRes = localEngine.processDeepResearchOffline(topic, cfg.userName)
-                _deepResearchState.value = AsyncResultState.Success(offlineRes)
+                _deepResearchState.value = AsyncResultState.Success(
+                    localEngine.processDeepResearchOffline(cleanTopic, cfg.userName)
+                )
             }
         }
     }
@@ -2055,27 +2327,39 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     spinnerWaits = 0
 
-                    // Optional screenshot for multimodal planning (API 30+ only)
-                    val useCloud = cfg.engineMode == EngineMode.HYBRID && geminiService.isNetworkAvailable()
+                    // Local LLM first; optional cloud screenshot planning only if local server is off
+                    val useLocalLlm = localOpenAi.isAvailable(cfg.localAiEndpoint)
+                    val useCloud = !useLocalLlm && cfg.engineMode == EngineMode.HYBRID &&
+                        geminiService.isFirebaseReady() && geminiService.isNetworkAvailable()
                     val screenshot = if (useCloud) service.captureScreenshotBitmap() else null
 
                     // 2. PLAN (strictly single-step)
-                    _phoneUseState.value = _phoneUseState.value.copy(statusLine = "Step $step: Planning next action…")
-                    val action = if (useCloud) {
-                        val aiPlan = geminiService.planNextPhoneAction(
+                    val plannerName = if (useLocalLlm) "LOCAL LLM" else if (useCloud) "GEMINI" else "SMART PARSER"
+                    _phoneUseState.value = _phoneUseState.value.copy(statusLine = "Step $step: Planning ($plannerName)…")
+                    val action = when {
+                        useLocalLlm -> ScreenAgentEngine.planAction(
+                            localOpenAi = localOpenAi,
+                            endpoint = cfg.localAiEndpoint,
                             goal = cleanGoal,
-                            screenTree = snapshot.toPromptTree(),
+                            snapshot = snapshot,
                             previousSteps = previousSummaries,
-                            screenshot = screenshot,
                             userName = cfg.userName
-                        )
-                        if (aiPlan.isSuccess) {
-                            PhoneUseParser.parseActionLine(aiPlan.getOrThrow())
-                        } else {
-                            PhoneUseParser.fallbackSingleStep(snapshot, cleanGoal)
+                        ).getOrElse { PhoneUseParser.fallbackSingleStep(snapshot, cleanGoal) }
+                        useCloud -> {
+                            val aiPlan = geminiService.planNextPhoneAction(
+                                goal = cleanGoal,
+                                screenTree = snapshot.toPromptTree(),
+                                previousSteps = previousSummaries,
+                                screenshot = screenshot,
+                                userName = cfg.userName
+                            )
+                            if (aiPlan.isSuccess) {
+                                PhoneUseParser.parseActionLine(aiPlan.getOrThrow())
+                            } else {
+                                PhoneUseParser.fallbackSingleStep(snapshot, cleanGoal)
+                            }
                         }
-                    } else {
-                        PhoneUseParser.fallbackSingleStep(snapshot, cleanGoal)
+                        else -> PhoneUseParser.fallbackSingleStep(snapshot, cleanGoal)
                     }
 
                     // Recycle captured screenshot promptly to keep memory tight
@@ -2160,7 +2444,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                                 return@launch
                             }
-                            if (!useCloud) {
+                            if (!useLocalLlm && !useCloud) {
                                 _phoneUseState.value = _phoneUseState.value.copy(
                                     isRunning = false,
                                     statusLine = resultText
@@ -2437,6 +2721,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         liveCoderJob?.cancel()
+        cancelVoiceRestart()
         localOpenAi.cancel()
         phoneUseJob?.cancel()
         GoldyScreenService.onUserInterruptListener = null
