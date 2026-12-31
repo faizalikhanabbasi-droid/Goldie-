@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "776428400641",
+    "project_id": "gen-lang-client-0119727141",
+    "storage_bucket": "gen-lang-client-0119727141.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:776428400641:android:6f50a4ca45b3601fc41000",
+        "android_client_info": {
+          "package_name": "com.aistudio.goldyassistant.krmfzp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDXT5pNg-r8uXulYQU5b-6dMzypQz-Bsm4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
