@@ -84,6 +84,7 @@ import com.example.ui.screens.ConnectorsScreen
 import com.example.ui.screens.DeepResearchStudioScreen
 import com.example.ui.screens.GitHubSkillsScreen
 import com.example.ui.screens.ImageCreatorStudioScreen
+import com.example.ui.screens.LiveCoderScreen
 import com.example.ui.screens.PhoneUseAgentScreen
 import com.example.ui.screens.ProjectViewerScreen
 import com.example.ui.screens.SettingsScreen
@@ -182,6 +183,7 @@ fun GoldyApp(
     val automationLogs by vm.automationLogs.collectAsStateWithLifecycle()
     val adaptiveAgentState by vm.adaptiveAgentState.collectAsStateWithLifecycle()
     val phoneUseState by vm.phoneUseState.collectAsStateWithLifecycle()
+    val liveCoderState by vm.liveCoderState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -509,6 +511,30 @@ fun GoldyApp(
                                 onCancelPending = vm::cancelPendingPhoneAction,
                                 onObserveNow = vm::observePhoneScreenNow,
                                 onOpenAccessibilitySettings = vm::openAccessibilitySettings,
+                                onBack = vm::closeSubScreen
+                            )
+                            activeSub is SubScreen.LiveCoder -> LiveCoderScreen(
+                                state = liveCoderState,
+                                isListeningVoice = voiceState is VoiceListenState.ActiveListening,
+                                onBuildLive = vm::startLiveCoderBuild,
+                                onApplyEdit = vm::applyLiveCoderEdit,
+                                onStopStream = vm::stopLiveCoderStream,
+                                onSetViewMode = vm::setLiveCoderViewMode,
+                                onSetStylePreset = vm::setLiveCoderStylePreset,
+                                onVoiceCommandClick = {
+                                    if (voiceState is VoiceListenState.ActiveListening) {
+                                        vm.stopVoice()
+                                    } else if (hasMicPermission) {
+                                        vm.startSingleVoiceCommand()
+                                    } else {
+                                        micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                },
+                                onSaveProject = vm::saveLiveCoderProject,
+                                onOpenFullscreen = { title, html ->
+                                    vm.openSubScreen(SubScreen.WebAppPlayer(title, html))
+                                },
+                                onShowToast = vm::showToast,
                                 onBack = vm::closeSubScreen
                             )
                             activeSub is SubScreen.WebAppPlayer -> WebAppPlayerScreen(

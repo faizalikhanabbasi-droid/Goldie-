@@ -361,6 +361,22 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
                 openSubScreen = "PHONE_USE_AGENT"
             )
         }
+        if (containsAny(lower, "live ide", "live coder", "skydive ide", "code live", "live website", "live coding", "raman's cafe", "ramans cafe")) {
+            val autoIdea = if (containsAny(lower, "raman", "cafe", "build ", "make ", "create ")) q else null
+            return LocalCommandOutcome(
+                handled = true,
+                reply = localized(
+                    language,
+                    "Opening Skydive Live IDE. Watch me write the code live line-by-line!",
+                    "Skydive Live IDE खोल रही हूँ। मैं अभी लाइव कोड लिखूँगी!",
+                    "Skydive Live IDE khol rahi hoon — abhi live code stream hoga!"
+                ),
+                engineBadge = "IDE",
+                actionLabel = "Skydive Live IDE",
+                openSubScreen = "LIVE_CODER",
+                autoPrompt = autoIdea
+            )
+        }
         if (containsAny(lower, "flirty mode", "flirty voice", "flirty tone", "flirty ban", "romantic voice")) {
             return LocalCommandOutcome(
                 handled = true,

@@ -159,6 +159,51 @@ fun SkillsScreen(
 
             item(key = "studio_actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    // Skydive Live IDE Banner Card (Voice + real-time streaming code editor + preview)
+                    Surface(
+                        onClick = { onOpenSubScreen(SubScreen.LiveCoder) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = PureBlack,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, GoldAccent.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+                            .testTag("open_live_coder_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(GoldAccent.copy(alpha = 0.16f))
+                                    .border(1.dp, GoldAccent.copy(alpha = 0.6f), RoundedCornerShape(13.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Default.Code,
+                                    contentDescription = "Skydive Live IDE",
+                                    tint = GoldAccent,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Skydive Live IDE",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = PureWhite
+                                )
+                                Text(
+                                    text = "Speak a prompt • Watch live streaming code & preview",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+
                     // Adaptive Autonomous AI Agent Banner Card
                     Surface(
                         onClick = { onOpenSubScreen(SubScreen.AdaptiveAgentStudio) },

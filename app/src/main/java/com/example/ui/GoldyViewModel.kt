@@ -16,6 +16,8 @@ import com.example.data.EngineMode
 import com.example.data.GitHubRepoResult
 import com.example.data.ImageCreationResult
 import com.example.data.LaunchableApp
+import com.example.data.LiveCoderUiState
+import com.example.data.LiveCoderViewMode
 import com.example.data.MainTab
 import com.example.data.SubScreen
 import com.example.data.VoiceListenState
@@ -39,6 +41,7 @@ import com.example.engine.AutomationRule
 import com.example.engine.AutomationRunLog
 import com.example.engine.DataPackManager
 import com.example.engine.DataPackStatus
+import com.example.engine.FreeImageGenerator
 import com.example.engine.GeminiAiService
 import com.example.engine.GoldyScreenService
 import com.example.engine.GoldyVoiceController
@@ -202,6 +205,11 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     private val _phoneUseState = MutableStateFlow(PhoneUseUiState(serviceEnabled = GoldyScreenService.isConnected))
     val phoneUseState: StateFlow<PhoneUseUiState> = _phoneUseState.asStateFlow()
     private var phoneUseJob: Job? = null
+
+    // Skydive Live IDE streaming state
+    private val _liveCoderState = MutableStateFlow(LiveCoderUiState())
+    val liveCoderState: StateFlow<LiveCoderUiState> = _liveCoderState.asStateFlow()
+    private var liveCoderJob: Job? = null
 
     private var awaitingCommandAfterWake = false
     private var cloudSpeakJob: Job? = null
@@ -468,13 +476,27 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
             return
         } else if (attachment == null && hasWake) remainder else effectiveUserText
 
-        // Immediate voice/text pause when Phone-Use Agent is active
+        // Immediate voice/text pause when Phone-Use Agent or Live IDE is active
         val normalizedStop = effectiveQuery.lowercase().trim(' ', '.', '!', '?')
         if ((_phoneUseState.value.isRunning || _phoneUseState.value.pausedForConfirmation) &&
             normalizedStop in listOf("stop", "cancel", "ruko", "band karo", "pause")
         ) {
             stopPhoneUseAgent("Stopped by voice command.")
             if (cfg.autoSpeakEnabled) speakShortPhoneLine("Stopped.")
+            return
+        }
+        if (_liveCoderState.value.isStreaming && normalizedStop in listOf("stop", "cancel", "ruko", "band karo")) {
+            stopLiveCoderStream()
+            if (cfg.autoSpeakEnabled) speakShortPhoneLine("Stopped streaming.")
+            return
+        }
+        // When Skydive Live IDE is open and user speaks a command, build/edit live right inside the IDE
+        if (_subScreen.value is SubScreen.LiveCoder && spokenTextDisplay != null && attachment == null) {
+            if (_liveCoderState.value.htmlCode.isBlank()) {
+                startLiveCoderBuild(effectiveQuery, _liveCoderState.value.stylePreset)
+            } else {
+                applyLiveCoderEdit(effectiveQuery)
+            }
             return
         }
 
@@ -574,6 +596,12 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                         "PHONE_USE_AGENT" -> {
                             refreshPhoneUseServiceState()
                             openSubScreen(SubScreen.PhoneUseAgent)
+                        }
+                        "LIVE_CODER" -> {
+                            openSubScreen(SubScreen.LiveCoder)
+                            localOutcome.autoPrompt?.let { idea ->
+                                startLiveCoderBuild(idea, _liveCoderState.value.stylePreset)
+                            }
                         }
                         "GITHUB_SKILLS" -> openSubScreen(SubScreen.GitHubSkills)
                         "APP_LAUNCHER" -> openSubScreen(SubScreen.AppLauncher)
@@ -847,19 +875,27 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun generateStyleRemix(sourceBitmap: Bitmap?, stylePreset: String, customPrompt: String) {
-        if (!geminiService.isNetworkAvailable()) {
-            _styleRemixState.value = AsyncResultState.Error("Internet connection is required for AI Style Remix.")
-            return
-        }
         viewModelScope.launch {
             _styleRemixState.value = AsyncResultState.Loading
-            val result = geminiService.remixPhotoStyle(sourceBitmap, stylePreset, customPrompt)
-            result.onSuccess { bmp ->
-                _styleRemixState.value = AsyncResultState.Success(bmp)
-            }.onFailure { err ->
-                _styleRemixState.value = AsyncResultState.Error(
-                    err.localizedMessage ?: "AI Style Remix failed."
-                )
+            if (sourceBitmap != null) {
+                val styled = runCatching { FreeImageGenerator.applyArtisticStyle(sourceBitmap, stylePreset) }
+                styled.onSuccess { bmp ->
+                    _styleRemixState.value = AsyncResultState.Success(bmp)
+                }.onFailure { err ->
+                    _styleRemixState.value = AsyncResultState.Error(err.localizedMessage ?: "Style filter failed.")
+                }
+            } else {
+                if (!geminiService.isNetworkAvailable()) {
+                    _styleRemixState.value = AsyncResultState.Error("Internet connection is required to generate a new image.")
+                    return@launch
+                }
+                val prompt = buildString {
+                    append("Artistic $stylePreset style artwork")
+                    if (customPrompt.isNotBlank()) append(": ${customPrompt.trim()}")
+                }
+                FreeImageGenerator.generateImage(prompt)
+                    .onSuccess { bmp -> _styleRemixState.value = AsyncResultState.Success(bmp) }
+                    .onFailure { err -> _styleRemixState.value = AsyncResultState.Error(err.localizedMessage ?: "Image generation failed.") }
             }
         }
     }
@@ -1453,9 +1489,13 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun generateAiImage(prompt: String) {
+        if (!geminiService.isNetworkAvailable()) {
+            _imageCreatorState.value = AsyncResultState.Error("Internet connection is required to generate images.")
+            return
+        }
         viewModelScope.launch {
             _imageCreatorState.value = AsyncResultState.Loading
-            geminiService.generateAiImage(prompt)
+            FreeImageGenerator.generateImage(prompt)
                 .onSuccess { bmp ->
                     _imageCreatorState.value = AsyncResultState.Success(ImageCreationResult(prompt, bmp))
                 }
@@ -2123,8 +2163,159 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Skydive Live IDE (real-time voice + streaming HTML/CSS/JS code editor + live preview)
+    fun setLiveCoderViewMode(mode: LiveCoderViewMode) {
+        _liveCoderState.value = _liveCoderState.value.copy(viewMode = mode)
+    }
+
+    fun setLiveCoderStylePreset(preset: String) {
+        _liveCoderState.value = _liveCoderState.value.copy(stylePreset = preset)
+    }
+
+    fun startLiveCoderBuild(prompt: String, stylePreset: String) {
+        val clean = prompt.trim()
+        if (clean.isEmpty()) return
+        runLiveCoderStream(prompt = clean, existingHtml = null, stylePreset = stylePreset)
+    }
+
+    fun applyLiveCoderEdit(instruction: String) {
+        val clean = instruction.trim()
+        if (clean.isEmpty()) return
+        val existing = _liveCoderState.value.htmlCode.takeIf { it.isNotBlank() }
+        runLiveCoderStream(prompt = clean, existingHtml = existing, stylePreset = _liveCoderState.value.stylePreset)
+    }
+
+    private fun runLiveCoderStream(prompt: String, existingHtml: String?, stylePreset: String) {
+        liveCoderJob?.cancel()
+        val cfg = settings.value
+        val startedAt = System.currentTimeMillis()
+        _liveCoderState.value = _liveCoderState.value.copy(
+            prompt = if (existingHtml == null) prompt else _liveCoderState.value.prompt.ifBlank { prompt },
+            stylePreset = stylePreset,
+            htmlCode = if (existingHtml == null) "" else existingHtml,
+            isStreaming = true,
+            engineBadge = if (cfg.engineMode == EngineMode.HYBRID && geminiService.isNetworkAvailable() && geminiService.isFirebaseReady()) "GEMINI" else "LOCAL",
+            charsPerSec = 0,
+            elapsedMs = 0L,
+            lineCount = if (existingHtml == null) 0 else existingHtml.count { it == '\n' } + 1,
+            viewMode = LiveCoderViewMode.CODE,
+            statusMessage = if (existingHtml == null) "Streaming code live…" else "Applying edit live…",
+            errorMessage = null,
+            savedProjectId = null
+        )
+
+        liveCoderJob = viewModelScope.launch {
+            try {
+                val useCloud = cfg.engineMode == EngineMode.HYBRID &&
+                    geminiService.isNetworkAvailable() &&
+                    geminiService.isFirebaseReady()
+                var cloudSuccess = false
+                if (useCloud) {
+                    val result = geminiService.streamWebsiteHtml(
+                        idea = prompt,
+                        existingHtml = existingHtml,
+                        stylePreset = stylePreset,
+                        userName = cfg.userName,
+                        onPartial = { partial ->
+                            val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                            val cps = ((partial.length * 1000L) / elapsed).toInt()
+                            _liveCoderState.value = _liveCoderState.value.copy(
+                                htmlCode = partial,
+                                lineCount = partial.count { it == '\n' } + 1,
+                                charsPerSec = cps,
+                                elapsedMs = elapsed,
+                                engineBadge = "GEMINI"
+                            )
+                        }
+                    )
+                    if (result.isSuccess) {
+                        val finalHtml = result.getOrThrow()
+                        val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                        _liveCoderState.value = _liveCoderState.value.copy(
+                            htmlCode = finalHtml,
+                            isStreaming = false,
+                            lineCount = finalHtml.count { it == '\n' } + 1,
+                            charsPerSec = ((finalHtml.length * 1000L) / elapsed).toInt(),
+                            elapsedMs = elapsed,
+                            statusMessage = "Built in ${String.format(java.util.Locale.US, "%.1f", elapsed / 1000f)}s — tap Preview or edit live!"
+                        )
+                        cloudSuccess = true
+                    } else {
+                        _liveCoderState.value = _liveCoderState.value.copy(
+                            errorMessage = "Cloud stream unavailable — streaming offline starter instead."
+                        )
+                    }
+                }
+
+                if (!cloudSuccess) {
+                    val offlineHtml = localEngine.generateWebsiteOffline(
+                        prompt = if (existingHtml == null) prompt else "${_liveCoderState.value.prompt} — $prompt",
+                        stylePreset = stylePreset,
+                        userName = cfg.userName
+                    )
+                    val chunkSize = 85
+                    var idx = 0
+                    while (idx < offlineHtml.length) {
+                        idx = (idx + chunkSize).coerceAtMost(offlineHtml.length)
+                        val partial = offlineHtml.substring(0, idx)
+                        val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                        _liveCoderState.value = _liveCoderState.value.copy(
+                            htmlCode = partial,
+                            lineCount = partial.count { it == '\n' } + 1,
+                            charsPerSec = ((partial.length * 1000L) / elapsed).toInt(),
+                            elapsedMs = elapsed,
+                            engineBadge = "LOCAL"
+                        )
+                        delay(18L)
+                    }
+                    val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                    _liveCoderState.value = _liveCoderState.value.copy(
+                        isStreaming = false,
+                        statusMessage = "Built offline in ${String.format(java.util.Locale.US, "%.1f", elapsed / 1000f)}s — tap Preview!"
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _liveCoderState.value = _liveCoderState.value.copy(
+                    isStreaming = false,
+                    errorMessage = e.localizedMessage ?: "Live code stream failed.",
+                    statusMessage = "Stopped."
+                )
+            }
+        }
+    }
+
+    fun stopLiveCoderStream() {
+        liveCoderJob?.cancel()
+        liveCoderJob = null
+        _liveCoderState.value = _liveCoderState.value.copy(
+            isStreaming = false,
+            statusMessage = "Stream paused — tap Live or Preview."
+        )
+    }
+
+    fun saveLiveCoderProject() {
+        val state = _liveCoderState.value
+        if (state.htmlCode.isBlank()) return
+        viewModelScope.launch {
+            val project = GeneratedProjectEntity(
+                type = "WEBSITE",
+                title = state.prompt.ifBlank { "Skydive Live Site" }.take(40),
+                prompt = state.prompt.ifBlank { "Skydive Live IDE build" },
+                framework = state.stylePreset,
+                codeContent = state.htmlCode,
+                engineBadge = state.engineBadge
+            )
+            val id = repository.saveProject(project)
+            _liveCoderState.value = _liveCoderState.value.copy(savedProjectId = id)
+            showToast("Saved '${project.title}' to Saved Builds!")
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
+        liveCoderJob?.cancel()
         phoneUseJob?.cancel()
         GoldyScreenService.onUserInterruptListener = null
         voiceController?.release()

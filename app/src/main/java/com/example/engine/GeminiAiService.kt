@@ -310,8 +310,18 @@ class GeminiAiService(private val context: Context) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "AI style remix failed", e)
-            Result.failure(e)
+            Result.failure(friendlyImageError(e))
         }
+    }
+
+    private fun friendlyImageError(e: Exception): Exception {
+        val msg = e.message.orEmpty()
+        return if (e is QuotaExceededException || msg.contains("limit: 0", ignoreCase = true) || msg.contains("free_tier", ignoreCase = true)) {
+            IllegalStateException(
+                "Image generation requires billing (Firebase Blaze plan) on project gen-lang-client-0119727141 — " +
+                    "Free Tier has limit 0 for Gemini image models. Your AI chat, agents, research, and coding studios still work free!"
+            )
+        } else e
     }
 
     /**
@@ -426,6 +436,68 @@ class GeminiAiService(private val context: Context) {
         }
     }
 
+    suspend fun streamWebsiteHtml(
+        idea: String,
+        existingHtml: String?,
+        stylePreset: String,
+        userName: String,
+        onPartial: (String) -> Unit
+    ): Result<String> {
+        if (!isFirebaseReady()) return Result.failure(missingFirebaseError())
+        val prompt = if (!existingHtml.isNullOrBlank()) {
+            """
+                You are Skydive Live IDE inside Goldy, updating a live single-file HTML5 website for $userName.
+                Follow-up edit request: $idea
+                Preferred style preset: $stylePreset
+
+                Current HTML file (modify it directly to fulfill the request while keeping all other working sections and JS interactivity intact):
+                $existingHtml
+
+                Output ONLY the complete updated raw HTML starting with <!DOCTYPE html> and ending with </html>. Do NOT wrap in markdown code fences.
+            """.trimIndent()
+        } else {
+            """
+                You are Skydive Live IDE inside Goldy, building a stunning single-file HTML5 website live for $userName.
+                Goal: $idea
+                Visual Style Preset: $stylePreset
+                Requirements:
+                1. Single self-contained HTML5 file with embedded <style> and <script>.
+                2. Modern mobile-first responsive design, crisp typography, hero section, rich cards/menu/features grid, interactive JavaScript controls (tabs/filters/cart/booking/modal/form), smooth CSS transitions, and clean footer.
+                3. Output ONLY raw valid HTML starting with <!DOCTYPE html> and ending with </html>. No markdown fences or explanations.
+            """.trimIndent()
+        }
+        return try {
+            val raw = runWithFallback(fallbackCodeModel, primaryCodeModel) { model ->
+                val sb = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        sb.append(delta)
+                        val cleaned = sb.toString()
+                            .removePrefix("```html\n")
+                            .removePrefix("```html")
+                            .removePrefix("```\n")
+                            .removePrefix("```")
+                        onPartial(cleaned)
+                    }
+                }
+                sb.toString().trim()
+            }
+            val finalHtml = raw
+                .removePrefix("```html")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            if (finalHtml.isBlank()) Result.failure(IllegalStateException("Empty HTML stream returned."))
+            else Result.success(finalHtml)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Streaming website generation failed", e)
+            Result.failure(e)
+        }
+    }
+
     private suspend fun generateCodeRaw(prompt: String): Result<String> {
         return try {
             val result = runWithFallback(primaryCodeModel, fallbackCodeModel) { model ->
@@ -521,7 +593,7 @@ class GeminiAiService(private val context: Context) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Image generation failed", e)
-            Result.failure(e)
+            Result.failure(friendlyImageError(e))
         }
     }
 

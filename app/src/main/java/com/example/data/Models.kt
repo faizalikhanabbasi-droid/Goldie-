@@ -62,6 +62,7 @@ sealed interface SubScreen {
     data object AutomationStudio : SubScreen
     data object AdaptiveAgentStudio : SubScreen
     data object PhoneUseAgent : SubScreen
+    data object LiveCoder : SubScreen
     data object GitHubSkills : SubScreen
     data object AppLauncher : SubScreen
     data object ApkConverter : SubScreen
@@ -208,5 +209,26 @@ data class ImageCreationResult(
     val prompt: String,
     val bitmap: android.graphics.Bitmap,
     val timestamp: Long = System.currentTimeMillis()
+)
+
+enum class LiveCoderViewMode {
+    CODE,
+    PREVIEW,
+    SPLIT
+}
+
+data class LiveCoderUiState(
+    val prompt: String = "",
+    val stylePreset: String = "Obsidian Gold",
+    val htmlCode: String = "",
+    val isStreaming: Boolean = false,
+    val engineBadge: String = "GEMINI",
+    val charsPerSec: Int = 0,
+    val elapsedMs: Long = 0L,
+    val lineCount: Int = 0,
+    val viewMode: LiveCoderViewMode = LiveCoderViewMode.CODE,
+    val statusMessage: String = "Ready — tap a preset or speak what to build.",
+    val errorMessage: String? = null,
+    val savedProjectId: Long? = null
 )
 

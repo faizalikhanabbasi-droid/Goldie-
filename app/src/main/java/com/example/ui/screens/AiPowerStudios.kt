@@ -564,7 +564,7 @@ fun ImageCreatorStudioScreen(
     ) {
         TopStudioBar(
             title = "AI Image Studio",
-            badge = "Gemini Nano Banana 2.1",
+            badge = "Free Open AI",
             onBack = onBack
         )
 
@@ -703,9 +703,9 @@ fun ImageCreatorStudioScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = EmeraldReady, modifier = Modifier.size(48.dp))
                         Spacer(Modifier.height(16.dp))
-                        Text("Synthesizing high-res image with Gemini Nano Banana 2.1…", color = PureWhite, fontWeight = FontWeight.SemiBold)
+                        Text("Generating free image with AI Horde…", color = PureWhite, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(6.dp))
-                        Text("Image generation typically takes 25-45 seconds", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        Text("Free community GPUs • no API key or billing • usually 15-45s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 }
             }
