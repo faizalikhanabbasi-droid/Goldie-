@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Preview
@@ -48,6 +49,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.AsyncResultState
@@ -536,8 +539,8 @@ fun WebsiteMakerScreen(
 fun GitHubSkillsScreen(
     searchState: AsyncResultState<List<GitHubRepoResult>>,
     importState: AsyncResultState<SkillEntity>,
-    onSearch: (String) -> Unit,
-    onImportUrl: (String) -> Unit,
+    onSearch: (String, String?) -> Unit,
+    onImportUrl: (String, String?) -> Unit,
     onResetImport: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -545,6 +548,8 @@ fun GitHubSkillsScreen(
     BackHandler(onBack = onBack)
     var urlInput by remember { mutableStateOf("") }
     var searchQuery by remember { mutableStateOf("ai assistant prompt skill") }
+    var tokenInput by remember { mutableStateOf("") }
+    var showTokenField by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -576,7 +581,7 @@ fun GitHubSkillsScreen(
             )
             Spacer(Modifier.width(8.dp))
             Button(
-                onClick = { onImportUrl(urlInput) },
+                onClick = { onImportUrl(urlInput, tokenInput.trim().takeIf { it.isNotEmpty() }) },
                 enabled = urlInput.isNotBlank() && importState !is AsyncResultState.Loading,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
@@ -584,6 +589,40 @@ fun GitHubSkillsScreen(
             ) {
                 Text("Import")
             }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Start
+        ) {
+            TextButton(
+                onClick = { showTokenField = !showTokenField },
+                modifier = Modifier.testTag("github_toggle_token_button")
+            ) {
+                Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp), tint = GoldAccent)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (tokenInput.isNotBlank()) "GitHub Token added (Private / Higher limit)" else "GitHub Token (optional for Private repos)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = GoldAccent
+                )
+            }
+        }
+        if (showTokenField) {
+            OutlinedTextField(
+                value = tokenInput,
+                onValueChange = { tokenInput = it },
+                placeholder = { Text("ghp_... (kept in memory only)") },
+                label = { Text("Personal Access Token (read-only)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("github_token_input")
+            )
+            Spacer(Modifier.height(4.dp))
         }
 
         when (importState) {
@@ -641,7 +680,7 @@ fun GitHubSkillsScreen(
             )
             Spacer(Modifier.width(8.dp))
             Button(
-                onClick = { onSearch(searchQuery) },
+                onClick = { onSearch(searchQuery, tokenInput.trim().takeIf { it.isNotEmpty() }) },
                 enabled = searchState !is AsyncResultState.Loading,
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface),
@@ -702,7 +741,7 @@ fun GitHubSkillsScreen(
                                 ) {
                                     StatusPill(label = repo.language, accentColor = SkyInfo)
                                     Button(
-                                        onClick = { onImportUrl(repo.fullName) },
+                                        onClick = { onImportUrl(repo.fullName, tokenInput.trim().takeIf { it.isNotEmpty() }) },
                                         colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
                                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                                         shape = RoundedCornerShape(10.dp)

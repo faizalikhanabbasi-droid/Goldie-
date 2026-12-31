@@ -1053,10 +1053,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // GitHub Skills
-    fun searchGitHubSkills(query: String) {
+    fun searchGitHubSkills(query: String, authToken: String? = null) {
         _githubSearchState.value = AsyncResultState.Loading
         viewModelScope.launch {
-            val res = githubRepo.searchRepositories(query)
+            val res = githubRepo.searchRepositories(query, authToken)
             res.onSuccess { list ->
                 _githubSearchState.value = AsyncResultState.Success(list)
             }.onFailure { err ->
@@ -1066,10 +1066,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun importGitHubSkill(urlOrRepo: String) {
+    fun importGitHubSkill(urlOrRepo: String, authToken: String? = null) {
         _githubImportState.value = AsyncResultState.Loading
         viewModelScope.launch {
-            val res = githubRepo.importSkillFromUrl(urlOrRepo)
+            val res = githubRepo.importSkillFromUrl(urlOrRepo, authToken)
             res.onSuccess { skill ->
                 val savedId = repository.addSkill(skill)
                 val saved = skill.copy(id = savedId)

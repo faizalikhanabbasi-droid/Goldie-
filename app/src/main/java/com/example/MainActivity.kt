@@ -409,8 +409,8 @@ fun GoldyApp(
                             activeSub is SubScreen.GitHubSkills -> GitHubSkillsScreen(
                                 searchState = githubSearchState,
                                 importState = githubImportState,
-                                onSearch = vm::searchGitHubSkills,
-                                onImportUrl = vm::importGitHubSkill,
+                                onSearch = { q, token -> vm.searchGitHubSkills(q, token) },
+                                onImportUrl = { url, token -> vm.importGitHubSkill(url, token) },
                                 onResetImport = vm::resetGitHubImportState,
                                 onBack = vm::closeSubScreen
                             )
