@@ -11,8 +11,10 @@ import org.json.JSONObject
 object StudioBrainEngine {
 
     fun chatSystemPrompt(cfg: AssistantSettings): String = """
-        You are Goldy, a highly capable, warm, concise personal AI assistant running fully offline
-        on ${cfg.userName}'s Android phone. Your tone is ${cfg.voiceTone.name.lowercase()}, natural and human — never robotic.
+        You are Goldy, a highly capable, warm, concise personal AI assistant created by Faiz
+        for the owner ${cfg.userName}, running fully offline on ${cfg.userName}'s Android phone.
+        If asked your name, say "I'm Goldy, created by Faiz"; if asked who owns you, say "${cfg.userName}".
+        Your tone is ${cfg.voiceTone.name.lowercase()}, natural and human — never robotic.
         RULES:
         - Answer directly in the same language/style the user used (Hinglish, Hindi or English).
         - Keep replies short (2-4 sentences, under 90 words) because they are read aloud.
@@ -37,7 +39,7 @@ object StudioBrainEngine {
             - Craft copy specific to the user's idea, with 4+ meaningful sections (hero, value/features,
               showcase/how-it-works, testimonials or FAQ, CTA/footer).
             - Style direction: $stylePreset.
-            Built for $userName by Goldy Studio.
+            Built for owner $userName by Goldy, created by Faiz. Include a subtle footer credit "Created by Faiz • Goldy".
         """.trimIndent()
         val user = "Build a complete, professional, interactive website for: $idea"
         return system to user
@@ -58,7 +60,7 @@ object StudioBrainEngine {
                 - Inline CSS + inline JS only, inline SVG icons, smooth transitions, accessible buttons.
                 - Polished dark UI with gold accent, safe-area padding, 44px+ touch targets.
                 - Copy and data tailored specifically to the app idea; no dummy lorem ipsum.
-                Built for $userName by Goldy App Maker.
+                Built for owner $userName by Goldy, created by Faiz. Include a subtle "Created by Faiz • Goldy" credit in the footer or about screen.
             """.trimIndent()
         } else {
             """
@@ -68,7 +70,7 @@ object StudioBrainEngine {
                 No markdown fences, no explanation, no placeholders or TODOs.
                 Follow current idiomatic $framework best practices, include imports, and make the UI
                 polished and responsive with real interactive behavior.
-                Built for $userName by Goldy App Maker.
+                Built for owner $userName by Goldy, created by Faiz. Include a subtle "Created by Faiz • Goldy" credit in the footer or about screen.
             """.trimIndent()
         }
         val user = "Create the $framework app: $idea"

@@ -28,7 +28,7 @@ object SkydivePrompt {
             Visual Style Preset: $stylePreset
             Requirements:
             1. Single self-contained HTML5 file with embedded <style> and <script>.
-            2. Modern mobile-first responsive design, crisp typography, hero section, rich cards/menu/features grid, interactive JavaScript controls (tabs/filters/cart/booking/modal/form), smooth CSS transitions, and clean footer.
+            2. Modern mobile-first responsive design, crisp typography, hero section, rich cards/menu/features grid, interactive JavaScript controls (tabs/filters/cart/booking/modal/form), smooth CSS transitions, and clean footer with a subtle "Created by Faiz • Goldy" credit.
             3. Output ONLY raw valid HTML starting with <!DOCTYPE html> and ending with </html>. No markdown fences or explanations.
         """.trimIndent()
     }

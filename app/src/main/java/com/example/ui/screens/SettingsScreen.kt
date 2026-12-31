@@ -681,7 +681,7 @@ fun SettingsScreen(
                                 color = PureWhite
                             )
                             Text(
-                                "Version 1.0 • Built for ${settings.userName}",
+                                "Created by Faiz • Built for ${settings.userName}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = GoldAccent
                             )

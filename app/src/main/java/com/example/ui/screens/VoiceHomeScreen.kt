@@ -260,7 +260,7 @@ fun VoiceHomeScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "For ${settings.userName}",
+                        text = "For ${settings.userName} • Created by Faiz",
                         style = MaterialTheme.typography.labelMedium,
                         color = GoldAccent
                     )
