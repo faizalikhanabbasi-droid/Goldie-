@@ -59,6 +59,7 @@ import com.example.engine.PhoneUseSafetyGuard
 import com.example.engine.PhoneUseUiState
 import com.example.engine.ScreenAgentEngine
 import com.example.engine.ScreenSnapshot
+import com.example.engine.SkydivePrompt
 import com.example.engine.StudioBrainEngine
 import android.graphics.Bitmap
 import android.net.Uri
@@ -302,7 +303,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                             voiceController?.startListening(settings.value.language, wakeMode = true)
                         }
                     }
-                    mainHandler.postDelayed(wakeDuringSpeechRunnable, 240L)
+                    wakeDuringSpeechRunnable?.let { mainHandler.postDelayed(it, 240L) }
                 }
             } else {
                 _speakingMessageId.value = null
