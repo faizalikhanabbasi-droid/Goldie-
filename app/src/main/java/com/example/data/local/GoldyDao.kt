@@ -15,6 +15,9 @@ interface ChatDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(message: ChatMessageEntity): Long
 
+    @Query("DELETE FROM chat_messages WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     @Query("DELETE FROM chat_messages")
     suspend fun clearAll()
 }

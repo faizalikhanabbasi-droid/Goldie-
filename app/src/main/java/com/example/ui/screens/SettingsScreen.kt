@@ -23,8 +23,11 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.RecordVoiceOver
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.outlined.OfflineBolt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -50,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.AssistantLanguage
 import com.example.data.AssistantSettings
 import com.example.data.EngineMode
+import com.example.data.VoiceTone
 import com.example.ui.components.GoldyLogoMark
 import com.example.ui.theme.EmeraldReady
 import com.example.ui.theme.GoldAccent
@@ -65,12 +69,19 @@ fun SettingsScreen(
     onUpdateWakeWord: (String) -> Unit,
     onSelectLanguage: (AssistantLanguage) -> Unit,
     onSelectEngineMode: (EngineMode) -> Unit,
+    onSelectVoiceTone: (VoiceTone) -> Unit = {},
+    onToggleAiFemaleVoice: (Boolean) -> Unit = {},
     onToggleWakeWord: (Boolean) -> Unit,
     onToggleAutoSpeak: (Boolean) -> Unit,
     onUpdateSpeechRate: (Float) -> Unit,
     onUpdateSpeechPitch: (Float) -> Unit,
     onToggleDarkTheme: (Boolean) -> Unit,
     onTestVoice: () -> Unit,
+    onOpenSystemTtsSettings: () -> Unit = {},
+    isScreenAccessEnabled: Boolean = false,
+    onOpenAccessibilitySettings: () -> Unit = {},
+    onOpenDefaultAssistantSettings: () -> Unit = {},
+    onOpenSmartLockSettings: () -> Unit = {},
     onClearChat: () -> Unit,
     onClearProjects: () -> Unit,
     modifier: Modifier = Modifier
@@ -223,7 +234,69 @@ fun SettingsScreen(
 
             // Voice & Speech Controls
             item(key = "voice") {
-                SettingsSectionCard(title = "Voice & Speech", icon = Icons.Default.RecordVoiceOver) {
+                SettingsSectionCard(title = "Female Voice & Vocal Tone", icon = Icons.Default.RecordVoiceOver) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Natural AI Female Voice", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Uses expressive Gemini studio voice (online) instead of robotic TTS",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.useAiFemaleVoice,
+                            onCheckedChange = onToggleAiFemaleVoice,
+                            colors = SwitchDefaults.colors(checkedThumbColor = PureBlack, checkedTrackColor = GoldAccent)
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Vocal Tone / Mood",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    VoiceTone.entries.forEach { tone ->
+                        val selected = settings.voiceTone == tone
+                        Surface(
+                            onClick = { onSelectVoiceTone(tone) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) GoldAccent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
+                                .border(
+                                    1.dp,
+                                    if (selected) GoldAccent else MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .testTag("tone_option_${tone.code}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${tone.displayName}  •  ${tone.geminiVoiceName}",
+                                        style = MaterialTheme.typography.titleSmall
+                                    )
+                                    Text(
+                                        text = tone.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = "Selected", tint = GoldAccent)
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
@@ -254,14 +327,14 @@ fun SettingsScreen(
                         )
                     }
                     Spacer(Modifier.height(12.dp))
-                    Text("Speech Rate: %.1fx".format(settings.speechRate), style = MaterialTheme.typography.bodySmall)
+                    Text("Offline Speech Rate: %.1fx".format(settings.speechRate), style = MaterialTheme.typography.bodySmall)
                     Slider(
                         value = settings.speechRate,
                         onValueChange = onUpdateSpeechRate,
                         valueRange = 0.6f..1.6f,
                         colors = SliderDefaults.colors(thumbColor = GoldAccent, activeTrackColor = GoldAccent)
                     )
-                    Text("Voice Pitch: %.1fx".format(settings.speechPitch), style = MaterialTheme.typography.bodySmall)
+                    Text("Offline Voice Pitch: %.1fx".format(settings.speechPitch), style = MaterialTheme.typography.bodySmall)
                     Slider(
                         value = settings.speechPitch,
                         onValueChange = onUpdateSpeechPitch,
@@ -279,8 +352,82 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.Hearing, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Test Voice Reply")
+                        Text("Test ${settings.voiceTone.displayName} Female Voice")
                     }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onOpenSystemTtsSettings,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_tts_settings_button")
+                    ) {
+                        Icon(Icons.Default.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Change Google Voice Pack (Phone Settings)")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Tip: Say \"flirty mode\", \"angry mode\", \"polite mode\", or \"normal mode\" anytime to switch Goldy's female voice tone!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // System Integration, Screen Companion & Replace Google Assistant
+            item(key = "system_assistant") {
+                SettingsSectionCard(title = "Replace Google & Screen Access", icon = Icons.Default.PhoneAndroid) {
+                    Text(
+                        text = "Make Goldy your phone's default Digital Assistant, enable optional screen reading & gestures, or configure Smart Lock.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = onOpenDefaultAssistantSettings,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("set_default_assistant_button")
+                    ) {
+                        Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Set Goldy as Default Assistant")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onOpenAccessibilitySettings,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_accessibility_button")
+                    ) {
+                        Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (isScreenAccessEnabled) "Screen Companion: ON (Manage)" else "Enable Screen Access (Accessibility)"
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onOpenSmartLockSettings,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("open_smart_lock_button")
+                    ) {
+                        Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Smart Lock / Extend Unlock Settings")
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Note: For security, Android blocks all apps from bypassing PIN, pattern, or fingerprint lock via voice. Swipe-only locks dismiss automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 

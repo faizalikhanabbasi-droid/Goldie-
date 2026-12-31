@@ -90,6 +90,8 @@ class GoldyRepository(private val db: GoldyDatabase) {
         )
     )
 
+    suspend fun deleteMessage(id: Long) = db.chatDao().deleteById(id)
+
     suspend fun clearChat() = db.chatDao().clearAll()
 
     suspend fun getEnabledSkills(): List<SkillEntity> = db.skillDao().getEnabledSkills()

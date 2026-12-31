@@ -22,11 +22,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Web
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -178,6 +182,74 @@ fun SkillsScreen(
                         )
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FeaturedStudioCard(
+                            title = "AI Coding Studio",
+                            subtitle = "Write, Fix & Debug",
+                            icon = Icons.Default.Code,
+                            accent = EmeraldReady,
+                            onClick = { onOpenSubScreen(SubScreen.CodingAssistant) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("open_coding_studio_card")
+                        )
+                        FeaturedStudioCard(
+                            title = "Code → APK",
+                            subtitle = "Run & Export APK",
+                            icon = Icons.Default.Android,
+                            accent = GoldAccent,
+                            onClick = { onOpenSubScreen(SubScreen.ApkConverter) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("open_apk_converter_card")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FeaturedStudioCard(
+                            title = "Math & Calculator",
+                            subtitle = "Step-by-Step Solver",
+                            icon = Icons.Default.Calculate,
+                            accent = GoldAccent,
+                            onClick = { onOpenSubScreen(SubScreen.CalculatorStudio) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("open_calculator_studio_card")
+                        )
+                        FeaturedStudioCard(
+                            title = "Deep Research",
+                            subtitle = "Intelligence Dossiers",
+                            icon = Icons.Default.Search,
+                            accent = SkyInfo,
+                            onClick = { onOpenSubScreen(SubScreen.DeepResearchStudio) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("open_deep_research_card")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FeaturedStudioCard(
+                            title = "AI Image Creator",
+                            subtitle = "Gemini Nano HD Art",
+                            icon = Icons.Default.Image,
+                            accent = EmeraldReady,
+                            onClick = { onOpenSubScreen(SubScreen.ImageCreatorStudio) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("open_image_creator_card")
+                        )
+                    }
+
                     // GitHub Skills Importer Banner Card
                     Surface(
                         onClick = { onOpenSubScreen(SubScreen.GitHubSkills) },
@@ -224,6 +296,98 @@ fun SkillsScreen(
                         }
                     }
 
+                    // APK Converter Card
+                    Surface(
+                        onClick = { onOpenSubScreen(SubScreen.ApkConverter) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, EmeraldReady.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                            .testTag("open_apk_converter_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(PureBlack)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(13.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Android,
+                                    contentDescription = null,
+                                    tint = EmeraldReady,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Code / HTML / ZIP → APK",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Convert HTML code or ZIP files into runnable apps & APK projects",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            StatusPill(label = "NEW", accentColor = EmeraldReady)
+                        }
+                    }
+
+                    // Safe Artistic AI Style Remix Card
+                    Surface(
+                        onClick = { onOpenSubScreen(SubScreen.StyleRemix) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, GoldAccent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                            .testTag("open_style_remix_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(PureBlack)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(13.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = GoldAccent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "AI Style Remix Studio",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Artistic photo styles (Noir, Anime, Cyberpunk) • No deepfake",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            StatusPill(label = "ART", accentColor = GoldAccent)
+                        }
+                    }
+
                     OutlinedButton(
                         onClick = { showCreateDialog = true },
                         shape = RoundedCornerShape(14.dp),
@@ -261,9 +425,17 @@ fun SkillsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (project.type == "WEBSITE") Icons.Default.Web else Icons.Default.Code,
+                                imageVector = when (project.type) {
+                                    "WEBSITE" -> Icons.Default.Web
+                                    "APK_CONVERTED" -> Icons.Default.Android
+                                    else -> Icons.Default.Code
+                                },
                                 contentDescription = null,
-                                tint = if (project.type == "WEBSITE") SkyInfo else GoldAccent,
+                                tint = when (project.type) {
+                                    "WEBSITE" -> SkyInfo
+                                    "APK_CONVERTED" -> EmeraldReady
+                                    else -> GoldAccent
+                                },
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(Modifier.width(12.dp))

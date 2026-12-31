@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.data.AssistantLanguage
 import com.example.data.AssistantSettings
 import com.example.data.EngineMode
+import com.example.data.VoiceTone
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,10 +20,12 @@ class SettingsRepository(context: Context) {
         wakeWord = prefs.getString(KEY_WAKE_WORD, "Hey Goldy")?.takeIf { it.isNotBlank() } ?: "Hey Goldy",
         language = AssistantLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AssistantLanguage.HINGLISH.code)),
         engineMode = EngineMode.fromCode(prefs.getString(KEY_ENGINE_MODE, EngineMode.HYBRID.code)),
+        voiceTone = VoiceTone.fromCode(prefs.getString(KEY_VOICE_TONE, VoiceTone.NORMAL.code)),
+        useAiFemaleVoice = prefs.getBoolean(KEY_AI_FEMALE_VOICE, true),
         wakeWordEnabled = prefs.getBoolean(KEY_WAKE_ENABLED, false),
         autoSpeakEnabled = prefs.getBoolean(KEY_AUTO_SPEAK, true),
-        speechRate = prefs.getFloat(KEY_SPEECH_RATE, 1.0f).coerceIn(0.6f, 1.6f),
-        speechPitch = prefs.getFloat(KEY_SPEECH_PITCH, 1.0f).coerceIn(0.6f, 1.5f),
+        speechRate = prefs.getFloat(KEY_SPEECH_RATE, 0.94f).coerceIn(0.6f, 1.6f),
+        speechPitch = prefs.getFloat(KEY_SPEECH_PITCH, 1.06f).coerceIn(0.6f, 1.5f),
         darkTheme = prefs.getBoolean(KEY_DARK_THEME, true)
     )
 
@@ -39,6 +42,8 @@ class SettingsRepository(context: Context) {
             .putString(KEY_WAKE_WORD, clean.wakeWord)
             .putString(KEY_LANGUAGE, clean.language.code)
             .putString(KEY_ENGINE_MODE, clean.engineMode.code)
+            .putString(KEY_VOICE_TONE, clean.voiceTone.code)
+            .putBoolean(KEY_AI_FEMALE_VOICE, clean.useAiFemaleVoice)
             .putBoolean(KEY_WAKE_ENABLED, clean.wakeWordEnabled)
             .putBoolean(KEY_AUTO_SPEAK, clean.autoSpeakEnabled)
             .putFloat(KEY_SPEECH_RATE, clean.speechRate)
@@ -53,6 +58,8 @@ class SettingsRepository(context: Context) {
         const val KEY_WAKE_WORD = "wake_word"
         const val KEY_LANGUAGE = "language"
         const val KEY_ENGINE_MODE = "engine_mode"
+        const val KEY_VOICE_TONE = "voice_tone"
+        const val KEY_AI_FEMALE_VOICE = "ai_female_voice"
         const val KEY_WAKE_ENABLED = "wake_enabled"
         const val KEY_AUTO_SPEAK = "auto_speak"
         const val KEY_SPEECH_RATE = "speech_rate"

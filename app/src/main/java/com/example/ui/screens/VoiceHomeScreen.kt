@@ -1,6 +1,11 @@
 package com.example.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,31 +32,49 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Android
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.StopCircle
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Web
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.OfflineBolt
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,17 +85,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AssistantLanguage
 import com.example.data.AssistantSettings
 import com.example.data.EngineMode
 import com.example.data.VoiceListenState
 import com.example.data.local.ChatMessageEntity
+import com.example.engine.AttachmentKind
+import com.example.engine.PendingAttachment
 import com.example.ui.components.GoldyLogoMark
 import com.example.ui.components.GoldyVoiceOrb
 import com.example.ui.components.StatusPill
@@ -83,6 +111,7 @@ import com.example.ui.theme.PureBlack
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SkyInfo
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VoiceHomeScreen(
     settings: AssistantSettings,
@@ -91,22 +120,55 @@ fun VoiceHomeScreen(
     partialTranscript: String,
     streamingReply: String?,
     messages: List<ChatMessageEntity>,
+    speakingMessageId: Long? = null,
+    pendingAttachment: PendingAttachment? = null,
     hasMicPermission: Boolean,
     onRequestMicPermission: () -> Unit,
     onOrbClick: () -> Unit,
     onToggleWakeWord: (Boolean) -> Unit,
+    onToggleAutoSpeak: () -> Unit = {},
+    onSpeakMessage: (ChatMessageEntity) -> Unit = {},
+    onDeleteMessage: (Long) -> Unit = {},
+    onClearChat: () -> Unit = {},
+    onAttachUri: (Uri, AttachmentKind) -> Unit = { _, _ -> },
+    onClearAttachment: () -> Unit = {},
+    onOpenApkConverter: () -> Unit = {},
+    onOpenCodingStudio: () -> Unit = {},
+    onOpenStyleRemix: () -> Unit = {},
     onSubmitCommand: (String) -> Unit,
     onCycleLanguage: () -> Unit,
     onToggleEngineMode: () -> Unit,
+    onCycleVoiceTone: () -> Unit = {},
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var inputText by remember { mutableStateOf("") }
+    var showAttachSheet by remember { mutableStateOf(false) }
+    var showClearChatDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(messages.size, streamingReply) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) onAttachUri(uri, AttachmentKind.IMAGE)
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) onAttachUri(uri, AttachmentKind.VIDEO)
+    }
+
+    val filePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onAttachUri(uri, AttachmentKind.FILE)
+    }
+
+    LaunchedEffect(messages.size, streamingReply, voiceState) {
+        val total = listState.layoutInfo.totalItemsCount
+        if (total > 0) {
+            listState.animateScrollToItem(total - 1)
         }
     }
 
@@ -126,28 +188,37 @@ fun VoiceHomeScreen(
     val quickChips = remember(settings.language) {
         when (settings.language) {
             AssistantLanguage.HINDI -> listOf(
+                Triple("AI Coder", Icons.Default.Code, "coding studio"),
+                Triple("कैसे हो?", Icons.Default.GraphicEq, "कैसे हो"),
+                Triple("दिन कैसा रहा?", Icons.Default.GraphicEq, "आज का दिन कैसा रहा"),
+                Triple("Flirt Mode", Icons.Default.AutoAwesome, "flirty mode"),
+                Triple("जोक सुनाओ", Icons.Default.GraphicEq, "जोक सुनाओ"),
                 Triple("टॉर्च ऑन", Icons.Default.FlashlightOn, "torch on"),
                 Triple("बैटरी", Icons.Default.BatteryChargingFull, "battery"),
                 Triple("अलार्म 7 AM", Icons.Outlined.Alarm, "set alarm 7 am"),
-                Triple("App Maker", Icons.Default.Build, "app maker"),
-                Triple("Website Maker", Icons.Default.Web, "website maker"),
-                Triple("कॉल", Icons.Default.Call, "call")
+                Triple("App Maker", Icons.Default.Build, "app maker")
             )
             AssistantLanguage.HINGLISH -> listOf(
+                Triple("AI Coder", Icons.Default.Code, "coding studio"),
+                Triple("Kaise ho?", Icons.Default.GraphicEq, "kaise ho"),
+                Triple("Din kaisa tha?", Icons.Default.GraphicEq, "aaj ka din kaisa raha"),
+                Triple("Flirt Mode", Icons.Default.AutoAwesome, "flirty mode"),
+                Triple("Joke Sunao", Icons.Default.GraphicEq, "joke sunao"),
                 Triple("Torch ON", Icons.Default.FlashlightOn, "torch on"),
                 Triple("Battery", Icons.Default.BatteryChargingFull, "battery"),
                 Triple("Alarm 7 AM", Icons.Outlined.Alarm, "set alarm 7 am"),
-                Triple("App Banao", Icons.Default.Build, "app maker"),
-                Triple("Website Banao", Icons.Default.Web, "website maker"),
-                Triple("Call", Icons.Default.Call, "call")
+                Triple("App Banao", Icons.Default.Build, "app maker")
             )
             AssistantLanguage.ENGLISH -> listOf(
+                Triple("AI Coder", Icons.Default.Code, "coding studio"),
+                Triple("How are you?", Icons.Default.GraphicEq, "how are you"),
+                Triple("How was your day?", Icons.Default.GraphicEq, "how was your day"),
+                Triple("Flirt Mode", Icons.Default.AutoAwesome, "flirty mode"),
+                Triple("Tell a joke", Icons.Default.GraphicEq, "tell me a joke"),
                 Triple("Torch ON", Icons.Default.FlashlightOn, "torch on"),
                 Triple("Battery", Icons.Default.BatteryChargingFull, "battery"),
                 Triple("Alarm 7 AM", Icons.Outlined.Alarm, "set alarm 7 am"),
-                Triple("App Maker", Icons.Default.Build, "app maker"),
-                Triple("Website Maker", Icons.Default.Web, "website maker"),
-                Triple("Dialer", Icons.Default.Call, "call")
+                Triple("App Maker", Icons.Default.Build, "app maker")
             )
         }
     }
@@ -245,6 +316,19 @@ fun VoiceHomeScreen(
                             text = settings.language.shortLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                if (messages.isNotEmpty()) {
+                    IconButton(
+                        onClick = { showClearChatDialog = true },
+                        modifier = Modifier.testTag("clear_chat_top_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DeleteSweep,
+                            contentDescription = "Delete chat history",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -404,13 +488,7 @@ fun VoiceHomeScreen(
                                 }
                                 Switch(
                                     checked = settings.wakeWordEnabled,
-                                    onCheckedChange = { wantOn ->
-                                        if (wantOn && !hasMicPermission) {
-                                            onRequestMicPermission()
-                                        } else {
-                                            onToggleWakeWord(wantOn)
-                                        }
-                                    },
+                                    onCheckedChange = onToggleWakeWord,
                                     colors = SwitchDefaults.colors(
                                         checkedThumbColor = PureBlack,
                                         checkedTrackColor = GoldAccent
@@ -422,13 +500,18 @@ fun VoiceHomeScreen(
 
                         Spacer(Modifier.height(10.dp))
 
-                        // Quick localized command chips
+                        // Quick localized command chips + 1-tap Vocal Tone switcher
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            QuickCommandChip(
+                                label = "Tone: ${settings.voiceTone.displayName}",
+                                icon = Icons.Default.GraphicEq,
+                                onClick = onCycleVoiceTone
+                            )
                             quickChips.forEach { (label, icon, command) ->
                                 QuickCommandChip(
                                     label = label,
@@ -481,18 +564,32 @@ fun VoiceHomeScreen(
                 }
 
                 items(messages, key = { it.id }) { msg ->
-                    ChatBubble(message = msg)
+                    ChatBubble(
+                        message = msg,
+                        isSpeakingThis = speakingMessageId == msg.id,
+                        onSpeakClick = { onSpeakMessage(msg) },
+                        onDeleteClick = if (msg.id > 0L) ({ onDeleteMessage(msg.id) }) else null
+                    )
                 }
 
-                if (!streamingReply.isNullOrEmpty()) {
+                if (streamingReply != null || voiceState is VoiceListenState.Processing) {
+                    val displayText = if (!streamingReply.isNullOrEmpty()) {
+                        streamingReply
+                    } else {
+                        when (settings.language) {
+                            AssistantLanguage.HINDI -> "सोच रही हूँ…"
+                            AssistantLanguage.HINGLISH -> "Soch rahi hoon…"
+                            AssistantLanguage.ENGLISH -> "Thinking…"
+                        }
+                    }
                     item(key = "streaming_reply") {
                         ChatBubble(
                             message = ChatMessageEntity(
                                 id = -1L,
                                 role = "goldy",
-                                text = streamingReply,
+                                text = displayText,
                                 languageCode = settings.language.code,
-                                engineBadge = "GEMINI"
+                                engineBadge = if (!streamingReply.isNullOrEmpty()) "GEMINI" else "THINKING"
                             )
                         )
                     }
@@ -501,26 +598,145 @@ fun VoiceHomeScreen(
                 item(key = "bottom_spacer") { Spacer(Modifier.height(6.dp)) }
             }
 
-            // Bottom command input bar
+            // Queued attachment preview chip above input bar
+            AnimatedVisibility(visible = pendingAttachment != null) {
+                pendingAttachment?.let { att ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .border(1.dp, GoldAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            if (att.previewBitmap != null) {
+                                Image(
+                                    bitmap = att.previewBitmap.asImageBitmap(),
+                                    contentDescription = att.displayName,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(PureBlack),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = when (att.kind) {
+                                            AttachmentKind.IMAGE -> Icons.Default.Image
+                                            AttachmentKind.VIDEO -> Icons.Default.Videocam
+                                            AttachmentKind.FILE -> Icons.AutoMirrored.Filled.InsertDriveFile
+                                        },
+                                        contentDescription = null,
+                                        tint = GoldAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = att.displayName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                val subtitle = listOfNotNull(
+                                    att.kind.badge,
+                                    att.sizeLabel().takeIf { it.isNotBlank() },
+                                    att.durationLabel()
+                                ).joinToString(" • ")
+                                Text(
+                                    text = subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = onClearAttachment,
+                                modifier = Modifier.testTag("clear_attachment_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Remove attachment",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Bottom command input bar with Attach + Speaker toggle
+            val canSend = inputText.isNotBlank() || pendingAttachment != null
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                IconButton(
+                    onClick = { showAttachSheet = true },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .testTag("chat_attach_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Attach photo, video, file, or open creative tools",
+                        tint = PureWhite,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Spacer(Modifier.width(4.dp))
+
+                IconButton(
+                    onClick = onToggleAutoSpeak,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .testTag("chat_speaker_toggle")
+                ) {
+                    Icon(
+                        imageVector = if (settings.autoSpeakEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                        contentDescription = if (settings.autoSpeakEnabled) "Mute speaker replies" else "Unmute speaker replies",
+                        tint = if (settings.autoSpeakEnabled) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(Modifier.width(6.dp))
+
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
                     placeholder = {
                         Text(
-                            text = when (settings.language) {
-                                AssistantLanguage.HINDI -> "गोल्डी से कुछ कहें…"
-                                AssistantLanguage.HINGLISH -> "Goldy se kuch bolein ya likhein…"
-                                AssistantLanguage.ENGLISH -> "Ask Goldy or type a command…"
+                            text = when {
+                                pendingAttachment != null -> "Add a question about this ${pendingAttachment.kind.badge.lowercase()}…"
+                                settings.language == AssistantLanguage.HINDI -> "गोल्डी से कुछ कहें…"
+                                settings.language == AssistantLanguage.HINGLISH -> "Goldy se kuch bolein…"
+                                else -> "Ask Goldy…"
                             },
                             style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     },
                     singleLine = true,
@@ -534,7 +750,7 @@ fun VoiceHomeScreen(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(
                         onSend = {
-                            if (inputText.isNotBlank()) {
+                            if (canSend) {
                                 onSubmitCommand(inputText)
                                 inputText = ""
                             }
@@ -545,12 +761,12 @@ fun VoiceHomeScreen(
                         .testTag("command_input")
                 )
 
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
 
                 val showStop = voiceState is VoiceListenState.ActiveListening || voiceState is VoiceListenState.Speaking
                 IconButton(
                     onClick = {
-                        if (inputText.isNotBlank()) {
+                        if (canSend) {
                             onSubmitCommand(inputText)
                             inputText = ""
                         } else if (!hasMicPermission) {
@@ -567,15 +783,182 @@ fun VoiceHomeScreen(
                 ) {
                     Icon(
                         imageVector = when {
-                            inputText.isNotBlank() -> Icons.AutoMirrored.Filled.Send
+                            canSend -> Icons.AutoMirrored.Filled.Send
                             showStop -> Icons.Default.Stop
                             else -> Icons.Default.Mic
                         },
-                        contentDescription = if (inputText.isNotBlank()) "Send command" else "Voice input",
+                        contentDescription = if (canSend) "Send command" else "Voice input",
                         tint = PureBlack,
                         modifier = Modifier.size(22.dp)
                     )
                 }
+            }
+        }
+    }
+
+    if (showAttachSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showAttachSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Attach & Creative Tools",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                AttachOptionRow(
+                    icon = Icons.Default.Image,
+                    title = "Photo",
+                    subtitle = "Attach an image for Goldy to analyze",
+                    accent = SkyInfo,
+                    tag = "attach_option_photo",
+                    onClick = {
+                        showAttachSheet = false
+                        photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    }
+                )
+                AttachOptionRow(
+                    icon = Icons.Default.Videocam,
+                    title = "Video",
+                    subtitle = "Attach a video (analyzes keyframe & details)",
+                    accent = SkyInfo,
+                    tag = "attach_option_video",
+                    onClick = {
+                        showAttachSheet = false
+                        videoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                    }
+                )
+                AttachOptionRow(
+                    icon = Icons.AutoMirrored.Filled.InsertDriveFile,
+                    title = "File / Code / Document",
+                    subtitle = "Attach TXT, HTML, JSON, PDF, code or ZIP",
+                    accent = PureWhite,
+                    tag = "attach_option_file",
+                    onClick = {
+                        showAttachSheet = false
+                        filePicker.launch(arrayOf("*/*"))
+                    }
+                )
+                AttachOptionRow(
+                    icon = Icons.Default.Code,
+                    title = "AI Coding Studio",
+                    subtitle = "Write, fix, debug & explain code (Python, Kotlin, JS, Java, C++)",
+                    accent = EmeraldReady,
+                    tag = "attach_option_coding_studio",
+                    onClick = {
+                        showAttachSheet = false
+                        onOpenCodingStudio()
+                    }
+                )
+                AttachOptionRow(
+                    icon = Icons.Default.Android,
+                    title = "Code / HTML / ZIP → APK",
+                    subtitle = "Convert web code or ZIP archive into app project",
+                    accent = EmeraldReady,
+                    tag = "attach_option_apk",
+                    onClick = {
+                        showAttachSheet = false
+                        onOpenApkConverter()
+                    }
+                )
+                AttachOptionRow(
+                    icon = Icons.Default.AutoAwesome,
+                    title = "AI Style Remix Studio",
+                    subtitle = "Noir, Anime, Cyberpunk & Sketch • No deepfake/face-swap",
+                    accent = GoldAccent,
+                    tag = "attach_option_style_remix",
+                    onClick = {
+                        showAttachSheet = false
+                        onOpenStyleRemix()
+                    }
+                )
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    if (showClearChatDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearChatDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = { Text("Delete all chat?") },
+            text = { Text("This clears all saved messages with Goldy from this device.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearChatDialog = false
+                        onClearChat()
+                    },
+                    modifier = Modifier.testTag("confirm_clear_chat_button")
+                ) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearChatDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AttachOptionRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: androidx.compose.ui.graphics.Color,
+    tag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            .testTag(tag)
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(PureBlack),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -619,7 +1002,12 @@ private fun QuickCommandChip(
 }
 
 @Composable
-private fun ChatBubble(message: ChatMessageEntity) {
+private fun ChatBubble(
+    message: ChatMessageEntity,
+    isSpeakingThis: Boolean = false,
+    onSpeakClick: (() -> Unit)? = null,
+    onDeleteClick: (() -> Unit)? = null
+) {
     val isUser = message.role == "user"
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -633,6 +1021,19 @@ private fun ChatBubble(message: ChatMessageEntity) {
             if (!isUser) {
                 GoldyLogoMark(size = 28.dp, cornerRadius = 8.dp)
                 Spacer(Modifier.width(8.dp))
+            }
+            if (isUser && onDeleteClick != null) {
+                IconButton(
+                    onClick = onDeleteClick,
+                    modifier = Modifier.testTag("delete_bubble_${message.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = "Delete message",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
             Surface(
                 shape = RoundedCornerShape(
@@ -657,19 +1058,24 @@ private fun ChatBubble(message: ChatMessageEntity) {
                         color = if (isUser) PureBlack else MaterialTheme.colorScheme.onSurface
                     )
                     if (!isUser) {
-                        Spacer(Modifier.height(6.dp))
+                        Spacer(Modifier.height(4.dp))
                         val badgeColor = when (message.engineBadge) {
                             "GEMINI" -> SkyInfo
+                            "WEB" -> EmeraldReady
                             "CONNECTOR" -> EmeraldReady
                             "SKILL" -> GoldAccent
+                            "VOICE" -> GoldAccent
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                         val label = buildString {
                             append(
                                 when (message.engineBadge) {
                                     "GEMINI" -> "Hybrid AI"
+                                    "WEB" -> "Live Web"
                                     "CONNECTOR" -> "Connector"
                                     "SKILL" -> "Skill"
+                                    "VOICE" -> "Voice Tone"
+                                    "THINKING" -> "Thinking"
                                     else -> "Local Offline"
                                 }
                             )
@@ -678,7 +1084,38 @@ private fun ChatBubble(message: ChatMessageEntity) {
                                 append(message.connectorAction)
                             }
                         }
-                        StatusPill(label = label, accentColor = badgeColor)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            StatusPill(label = label, accentColor = badgeColor)
+                            if (message.id > 0L && onSpeakClick != null) {
+                                IconButton(
+                                    onClick = onSpeakClick,
+                                    modifier = Modifier.testTag("speak_bubble_${message.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSpeakingThis) Icons.Default.StopCircle else Icons.AutoMirrored.Filled.VolumeUp,
+                                        contentDescription = if (isSpeakingThis) "Stop speaking" else "Speak reply aloud",
+                                        tint = if (isSpeakingThis) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            if (onDeleteClick != null) {
+                                IconButton(
+                                    onClick = onDeleteClick,
+                                    modifier = Modifier.testTag("delete_bubble_${message.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Delete message",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

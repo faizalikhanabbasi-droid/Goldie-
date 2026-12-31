@@ -1,7 +1,11 @@
 package com.example.engine
 
+import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
@@ -9,10 +13,13 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.StatFs
 import android.provider.AlarmClock
+import android.provider.CallLog
 import android.provider.CalendarContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.telecom.TelecomManager
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.example.data.ConnectorDescriptor
 import com.example.data.ConnectorId
 import com.example.data.LaunchableApp
@@ -77,6 +84,16 @@ class PhoneConnectorManager(private val context: Context) {
         "Storage: %.1f GB free of %.1f GB.".format(availGb, totalGb)
     }.getOrDefault("Storage info unavailable.")
 
+    fun hasCallPhonePermission(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun hasAnswerCallsPermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ANSWER_PHONE_CALLS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else false
+
     fun openDialer(phoneNumber: String? = null): ConnectorExecutionResult = launchIntent(
         intent = Intent(Intent.ACTION_DIAL).apply {
             data = if (!phoneNumber.isNullOrBlank()) Uri.parse("tel:$phoneNumber") else Uri.parse("tel:")
@@ -85,34 +102,278 @@ class PhoneConnectorManager(private val context: Context) {
         successMsg = if (!phoneNumber.isNullOrBlank()) "Opening dialer for $phoneNumber." else "Opening phone dialer."
     )
 
-    fun openSms(number: String? = null, body: String? = null): ConnectorExecutionResult = launchIntent(
-        intent = Intent(Intent.ACTION_SENDTO).apply {
-            data = Uri.parse("smsto:${number.orEmpty()}")
-            if (!body.isNullOrBlank()) putExtra("sms_body", body)
-        },
-        label = "SMS Messages",
-        successMsg = "Opening Messages app."
-    )
+    /**
+     * Places a real call by phone number OR contact name.
+     * Uses ACTION_CALL when CALL_PHONE is granted, otherwise falls back safely to ACTION_DIAL.
+     */
+    fun placeCall(targetOrNumber: String): ConnectorExecutionResult {
+        val raw = targetOrNumber.trim()
+        if (raw.isEmpty()) return openDialer()
 
-    fun openWhatsApp(message: String? = null): ConnectorExecutionResult {
-        val encoded = URLEncoder.encode(message.orEmpty(), "UTF-8")
-        val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?text=$encoded"))
+        val looksNumeric = raw.any { it.isDigit() } && raw.all { it.isDigit() || it in "+- ()" }
+        val (displayName, number) = if (looksNumeric) {
+            raw to raw.filter { it.isDigit() || it == '+' }
+        } else {
+            val match = ContactLookupHelper.findByName(context, raw)
+            if (match?.phoneNumber != null) {
+                match.displayName to match.phoneNumber.filter { it.isDigit() || it == '+' }
+            } else {
+                return if (!ContactLookupHelper.hasContactsPermission(context)) {
+                    openDialer()
+                    ConnectorExecutionResult(
+                        false,
+                        "Grant Contacts permission on the Connectors tab so I can look up '$raw', or say the phone number.",
+                        "Call Manager"
+                    )
+                } else {
+                    ConnectorExecutionResult(false, "Couldn't find a phone number for '$raw' in your contacts.", "Call Manager")
+                }
+            }
+        }
+
+        val uri = Uri.parse("tel:$number")
+        return if (hasCallPhonePermission()) {
+            launchIntent(
+                intent = Intent(Intent.ACTION_CALL, uri),
+                label = "Call $displayName",
+                successMsg = "Calling $displayName ($number) now!"
+            )
+        } else {
+            launchIntent(
+                intent = Intent(Intent.ACTION_DIAL, uri),
+                label = "Dial $displayName",
+                successMsg = "Opening dialer for $displayName ($number). Grant Call permission to dial directly!"
+            )
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun answerIncomingCall(): ConnectorExecutionResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return ConnectorExecutionResult(false, "Answering calls by voice requires Android 8+.", "Call Manager")
+        }
+        if (!hasAnswerCallsPermission()) {
+            return ConnectorExecutionResult(
+                false,
+                "Please enable Call Controls permission on the Connectors tab so I can answer incoming calls.",
+                "Call Manager"
+            )
+        }
+        val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            ?: return ConnectorExecutionResult(false, "Telecom service unavailable on this device.", "Call Manager")
+        return try {
+            tm.acceptRingingCall()
+            ConnectorExecutionResult(true, "Answering incoming call now!", "Call Answered")
+        } catch (e: Exception) {
+            Log.e(TAG, "acceptRingingCall failed", e)
+            ConnectorExecutionResult(false, "No ringing call to answer right now.", "Call Manager")
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun endCurrentCall(): ConnectorExecutionResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+            return ConnectorExecutionResult(false, "Ending calls by voice requires Android 9+.", "Call Manager")
+        }
+        if (!hasAnswerCallsPermission()) {
+            return ConnectorExecutionResult(
+                false,
+                "Please enable Call Controls permission on the Connectors tab so I can end calls.",
+                "Call Manager"
+            )
+        }
+        val tm = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+            ?: return ConnectorExecutionResult(false, "Telecom service unavailable on this device.", "Call Manager")
+        return try {
+            val ended = tm.endCall()
+            if (ended) ConnectorExecutionResult(true, "Call ended.", "Call Ended")
+            else ConnectorExecutionResult(false, "No active call to end right now.", "Call Manager")
+        } catch (e: Exception) {
+            Log.e(TAG, "endCall failed", e)
+            ConnectorExecutionResult(false, "Could not end call: ${e.localizedMessage}", "Call Manager")
+        }
+    }
+
+    fun openCallLogs(): ConnectorExecutionResult {
+        val logRes = launchIntent(
+            intent = Intent(Intent.ACTION_VIEW).apply {
+                type = CallLog.Calls.CONTENT_TYPE
+            },
+            label = "Call History",
+            successMsg = "Opening recent calls."
+        )
+        return if (logRes.success) logRes else openDialer()
+    }
+
+    fun openSms(numberOrName: String? = null, body: String? = null): ConnectorExecutionResult {
+        val raw = numberOrName?.trim().orEmpty()
+        val resolvedNumber = when {
+            raw.isEmpty() -> ""
+            raw.any { it.isDigit() } && raw.all { it.isDigit() || it in "+- ()" } -> raw.filter { it.isDigit() || it == '+' }
+            else -> ContactLookupHelper.findByName(context, raw)?.phoneNumber?.filter { it.isDigit() || it == '+' }.orEmpty()
+        }
         return launchIntent(
-            intent = waIntent,
-            label = "WhatsApp",
-            successMsg = "Opening WhatsApp."
+            intent = Intent(Intent.ACTION_SENDTO).apply {
+                data = Uri.parse("smsto:$resolvedNumber")
+                if (!body.isNullOrBlank()) putExtra("sms_body", body)
+            },
+            label = "SMS Messages",
+            successMsg = if (resolvedNumber.isNotBlank()) "Opening SMS to $raw." else "Opening Messages app."
         )
     }
 
-    fun openEmail(subject: String = "", body: String = ""): ConnectorExecutionResult = launchIntent(
-        intent = Intent(Intent.ACTION_SENDTO).apply {
-            data = Uri.parse("mailto:")
+    fun openWhatsApp(message: String? = null): ConnectorExecutionResult =
+        sendWhatsAppMessage(recipientOrPhone = null, message = message)
+
+    /**
+     * Opens a real WhatsApp chat with message pre-filled.
+     * Resolves contact names via ContactsContract when READ_CONTACTS is granted.
+     */
+    fun sendWhatsAppMessage(recipientOrPhone: String?, message: String?): ConnectorExecutionResult {
+        val encodedText = URLEncoder.encode(message.orEmpty(), "UTF-8")
+        val rawTarget = recipientOrPhone?.trim().orEmpty()
+        var displayName = rawTarget
+        var waDigits = ""
+
+        if (rawTarget.isNotEmpty()) {
+            val looksNumeric = rawTarget.any { it.isDigit() } && rawTarget.all { it.isDigit() || it in "+- ()" }
+            if (looksNumeric) {
+                waDigits = ContactLookupHelper.normalizeForWhatsApp(rawTarget)
+            } else {
+                val match = ContactLookupHelper.findByName(context, rawTarget)
+                if (match?.phoneNumber != null) {
+                    displayName = match.displayName
+                    waDigits = ContactLookupHelper.normalizeForWhatsApp(match.phoneNumber)
+                }
+            }
+        }
+
+        val url = if (waDigits.isNotBlank()) {
+            "https://api.whatsapp.com/send?phone=$waDigits&text=$encodedText"
+        } else {
+            "https://api.whatsapp.com/send?text=$encodedText"
+        }
+
+        val waPkg = listOf("com.whatsapp", "com.whatsapp.w4b")
+            .firstOrNull { pkg -> isPackageInstalled(pkg) }
+
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            if (waPkg != null) {
+                setPackage(waPkg)
+            }
+        }
+
+        val msg = when {
+            waDigits.isNotBlank() && !message.isNullOrBlank() -> "Opening WhatsApp chat with $displayName with your message ready!"
+            waDigits.isNotBlank() -> "Opening WhatsApp chat with $displayName!"
+            rawTarget.isNotEmpty() && !ContactLookupHelper.hasContactsPermission(context) ->
+                "Opening WhatsApp with your draft! Grant Contacts permission to jump directly to $rawTarget's chat."
+            !message.isNullOrBlank() -> "Opening WhatsApp with your message ready to send!"
+            else -> "Opening WhatsApp."
+        }
+        return launchIntent(intent, "WhatsApp", msg)
+    }
+
+    /**
+     * Opens a real Instagram DM thread (https://ig.me/m/<username>) or share-to-DM picker.
+     * Automatically copies the drafted message to clipboard so Faiz can paste and hit send in 1 tap.
+     */
+    fun openInstagramMessage(username: String? = null, message: String? = null): ConnectorExecutionResult {
+        val cleanUser = username.orEmpty().trim().removePrefix("@").replace(" ", "")
+        val cleanMsg = message.orEmpty().trim()
+        if (cleanMsg.isNotEmpty()) {
+            runCatching {
+                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("Goldy Instagram DM", cleanMsg))
+            }
+        }
+
+        val igPkg = listOf("com.instagram.android", "com.instagram.lite")
+            .firstOrNull { pkg -> isPackageInstalled(pkg) }
+
+        // If no username given but we have a message, send straight into Instagram share/DM picker
+        if (cleanUser.isEmpty() && cleanMsg.isNotEmpty() && igPkg != null) {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, cleanMsg)
+                setPackage(igPkg)
+            }
+            val res = launchIntent(
+                sendIntent,
+                "Instagram DM",
+                "Opening Instagram to send your message (also copied to clipboard)!"
+            )
+            if (res.success) return res
+        }
+
+        if (cleanUser.isNotEmpty()) {
+            val dmIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://ig.me/m/$cleanUser")).apply {
+                if (igPkg != null) setPackage(igPkg)
+            }
+            val dmRes = launchIntent(
+                dmIntent,
+                "Instagram @$cleanUser",
+                if (cleanMsg.isNotEmpty()) {
+                    "Opening Instagram DM with @$cleanUser — message copied to clipboard, just paste & send!"
+                } else {
+                    "Opening Instagram DM with @$cleanUser!"
+                }
+            )
+            if (dmRes.success) return dmRes
+
+            val profileIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://instagram.com/$cleanUser"))
+            return launchIntent(profileIntent, "Instagram @$cleanUser", "Opening @$cleanUser on Instagram.")
+        }
+
+        val launch = igPkg?.let { context.packageManager.getLaunchIntentForPackage(it) }
+            ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://www.instagram.com/direct/inbox/"))
+        return launchIntent(
+            launch,
+            "Instagram",
+            if (cleanMsg.isNotEmpty()) "Opening Instagram — your message is copied to clipboard!" else "Opening Instagram."
+        )
+    }
+
+    fun openEmail(subject: String = "", body: String = "", toOrName: String = ""): ConnectorExecutionResult {
+        val rawTo = toOrName.trim()
+        val resolvedEmail = when {
+            rawTo.isEmpty() -> ""
+            rawTo.contains("@") -> rawTo
+            else -> ContactLookupHelper.findByName(context, rawTo)?.email.orEmpty()
+        }
+
+        val uri = if (resolvedEmail.isNotBlank()) {
+            Uri.parse("mailto:${Uri.encode(resolvedEmail)}")
+        } else {
+            Uri.parse("mailto:")
+        }
+        val intent = Intent(Intent.ACTION_SENDTO).apply {
+            data = uri
+            if (resolvedEmail.isNotBlank()) putExtra(Intent.EXTRA_EMAIL, arrayOf(resolvedEmail))
             if (subject.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, subject)
             if (body.isNotBlank()) putExtra(Intent.EXTRA_TEXT, body)
-        },
-        label = "Email",
-        successMsg = "Opening email composer."
-    )
+        }
+        val msg = when {
+            resolvedEmail.isNotBlank() -> "Opening email to $resolvedEmail with your draft ready!"
+            rawTo.isNotEmpty() -> "Opening email composer! (Couldn't find an email address for '$rawTo'.)"
+            else -> "Opening email composer."
+        }
+        val mailRes = launchIntent(intent, "Email", msg)
+        if (mailRes.success) return mailRes
+
+        val fallbackSend = Intent(Intent.ACTION_SEND).apply {
+            type = "message/rfc822"
+            if (resolvedEmail.isNotBlank()) putExtra(Intent.EXTRA_EMAIL, arrayOf(resolvedEmail))
+            if (subject.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, subject)
+            if (body.isNotBlank()) putExtra(Intent.EXTRA_TEXT, body)
+        }
+        return launchIntent(Intent.createChooser(fallbackSend, "Send Email"), "Email", msg)
+    }
+
+    private fun isPackageInstalled(packageName: String): Boolean = runCatching {
+        context.packageManager.getPackageInfo(packageName, 0)
+        true
+    }.getOrDefault(false)
 
     fun setAlarm(hour: Int, minute: Int, message: String = "Goldy Alarm"): ConnectorExecutionResult =
         launchIntent(
@@ -224,11 +485,16 @@ class PhoneConnectorManager(private val context: Context) {
     fun buildConnectorCatalog(enabledMap: Map<String, Boolean>): List<ConnectorDescriptor> {
         fun enabled(id: ConnectorId) = enabledMap[id.key] ?: true
         val appsCount = getLaunchableApps().size
+        val hasWa = isPackageInstalled("com.whatsapp") || isPackageInstalled("com.whatsapp.w4b")
+        val hasIg = isPackageInstalled("com.instagram.android") || isPackageInstalled("com.instagram.lite")
+        val hasCallControls = hasCallPhonePermission() && hasAnswerCallsPermission()
         return listOf(
-            ConnectorDescriptor(ConnectorId.PHONE_DIALER, "Phone Dialer", "Dial numbers & place calls safely", enabled(ConnectorId.PHONE_DIALER), true, "Ready"),
-            ConnectorDescriptor(ConnectorId.SMS_MESSAGES, "SMS & Messages", "Compose text messages with voice", enabled(ConnectorId.SMS_MESSAGES), true, "Ready"),
-            ConnectorDescriptor(ConnectorId.WHATSAPP, "WhatsApp", "Open chats with drafted voice text", enabled(ConnectorId.WHATSAPP), true, "Intent"),
-            ConnectorDescriptor(ConnectorId.EMAIL, "Email Composer", "Draft and open emails quickly", enabled(ConnectorId.EMAIL), true, "Ready"),
+            ConnectorDescriptor(ConnectorId.PHONE_DIALER, "Phone Dialer", "Dial numbers or contacts by voice", enabled(ConnectorId.PHONE_DIALER), true, "Ready"),
+            ConnectorDescriptor(ConnectorId.CALL_MANAGER, "Call Manager", "Place, answer, end calls & view recents", enabled(ConnectorId.CALL_MANAGER), true, if (hasCallControls) "Active" else "Setup"),
+            ConnectorDescriptor(ConnectorId.SMS_MESSAGES, "SMS & Messages", "Draft texts to contacts by voice", enabled(ConnectorId.SMS_MESSAGES), true, "Ready"),
+            ConnectorDescriptor(ConnectorId.WHATSAPP, "WhatsApp", "Open real chats with contact lookup & draft", enabled(ConnectorId.WHATSAPP), true, if (hasWa) "Installed" else "Web"),
+            ConnectorDescriptor(ConnectorId.INSTAGRAM, "Instagram DM", "Jump to @user DM & auto-copy message", enabled(ConnectorId.INSTAGRAM), true, if (hasIg) "Installed" else "Web"),
+            ConnectorDescriptor(ConnectorId.EMAIL, "Email Composer", "Send drafts with To, Subject & Body", enabled(ConnectorId.EMAIL), true, "Ready"),
             ConnectorDescriptor(ConnectorId.ALARMS, "Alarms & Timers", "Set alarms & countdown timers", enabled(ConnectorId.ALARMS), true, "Ready"),
             ConnectorDescriptor(ConnectorId.CALENDAR, "Calendar Events", "Insert reminders & meetings", enabled(ConnectorId.CALENDAR), true, "Ready"),
             ConnectorDescriptor(

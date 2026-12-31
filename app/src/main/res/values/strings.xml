@@ -37,4 +37,6 @@
     <string name="saved_projects_title">Saved Builds</string>
     <string name="connectors_subtitle">Connect Goldy to your phone actions with safe Android intents</string>
     <string name="settings_subtitle">Personalize name, language, wake word, and offline AI behavior</string>
+    <string name="goldy_accessibility_label">Goldy Screen Companion</string>
+    <string name="goldy_accessibility_description">Optional access that lets Goldy read visible text on your screen and perform voice navigation (scroll, back, home, notifications, screenshot, lock) only when you ask.</string>
 </resources>

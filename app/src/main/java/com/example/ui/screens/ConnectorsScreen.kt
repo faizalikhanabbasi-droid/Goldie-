@@ -25,13 +25,20 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Bluetooth
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.CallMade
+import androidx.compose.material.icons.filled.CallReceived
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.FlashlightOn
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.PhoneInTalk
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Search
@@ -40,17 +47,20 @@ import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +86,17 @@ fun ConnectorsScreen(
     connectors: List<ConnectorDescriptor>,
     batterySummary: String,
     storageSummary: String,
+    hasContactsPermission: Boolean = false,
+    hasCallPermissions: Boolean = false,
+    onRequestContactsPermission: () -> Unit = {},
+    onRequestCallPermissions: () -> Unit = {},
+    onSendWhatsApp: (recipient: String, message: String) -> Unit = { _, _ -> },
+    onSendInstagram: (username: String, message: String) -> Unit = { _, _ -> },
+    onSendEmail: (to: String, subject: String, body: String) -> Unit = { _, _, _ -> },
+    onPlaceCall: (target: String) -> Unit = {},
+    onAnswerCall: () -> Unit = {},
+    onEndCall: () -> Unit = {},
+    onOpenCallLogs: () -> Unit = {},
     onToggleConnector: (ConnectorId, Boolean) -> Unit,
     onRunConnector: (ConnectorId) -> Unit,
     onRefreshTelemetry: () -> Unit,
@@ -83,6 +104,7 @@ fun ConnectorsScreen(
 ) {
     val grouped = remember(connectors) { connectors.groupBy { it.id.category } }
     val enabledCount = connectors.count { it.isEnabled }
+    var activeModal by remember { mutableStateOf<ConnectorId?>(null) }
 
     Box(
         modifier = modifier
@@ -110,7 +132,7 @@ fun ConnectorsScreen(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "Control your device safely using real Android intents",
+                                text = "Real WhatsApp, Instagram DM, Email & Call controls",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -118,6 +140,58 @@ fun ConnectorsScreen(
                         StatusPill(label = "$enabledCount/${connectors.size} ON", accentColor = EmeraldReady)
                     }
                     Spacer(Modifier.height(14.dp))
+
+                    // Contacts & Call Management Permissions Card
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, GoldAccent.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Real Actions Setup",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = GoldAccent
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = onRequestContactsPermission,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("grant_contacts_button")
+                                ) {
+                                    Icon(Icons.Default.Contacts, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (hasContactsPermission) "Contacts ON" else "Contacts")
+                                }
+                                OutlinedButton(
+                                    onClick = onRequestCallPermissions,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("grant_calls_button")
+                                ) {
+                                    Icon(Icons.Default.PhoneInTalk, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (hasCallPermissions) "Calls ON" else "Call Controls")
+                                }
+                            }
+                            Text(
+                                text = "Enable Contacts so Goldy finds friends by name for WhatsApp, Email & Calls. Enable Call Controls to place, answer & end calls by voice.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(12.dp))
 
                     // Live Device Telemetry Card
                     Surface(
@@ -182,7 +256,15 @@ fun ConnectorsScreen(
                     ConnectorRowCard(
                         item = item,
                         onToggle = { onToggleConnector(item.id, it) },
-                        onRun = { onRunConnector(item.id) }
+                        onRun = {
+                            when (item.id) {
+                                ConnectorId.WHATSAPP,
+                                ConnectorId.INSTAGRAM,
+                                ConnectorId.EMAIL,
+                                ConnectorId.CALL_MANAGER -> activeModal = item.id
+                                else -> onRunConnector(item.id)
+                            }
+                        }
                     )
                 }
             }
@@ -190,6 +272,218 @@ fun ConnectorsScreen(
             item(key = "spacer") { Spacer(Modifier.height(12.dp)) }
         }
     }
+
+    when (activeModal) {
+        ConnectorId.WHATSAPP -> QuickMessageDialog(
+            title = "WhatsApp Message",
+            recipientLabel = "Contact name or phone number",
+            recipientHint = "e.g., Rahul or +919876543210",
+            messageLabel = "Message",
+            actionLabel = "Open WhatsApp",
+            onDismiss = { activeModal = null },
+            onSend = { rec, msg ->
+                activeModal = null
+                onSendWhatsApp(rec, msg)
+            }
+        )
+        ConnectorId.INSTAGRAM -> QuickMessageDialog(
+            title = "Instagram DM",
+            recipientLabel = "@username (optional)",
+            recipientHint = "e.g., @faiz_official",
+            messageLabel = "Message (auto-copied to clipboard)",
+            actionLabel = "Open Instagram",
+            onDismiss = { activeModal = null },
+            onSend = { user, msg ->
+                activeModal = null
+                onSendInstagram(user, msg)
+            }
+        )
+        ConnectorId.EMAIL -> QuickEmailDialog(
+            onDismiss = { activeModal = null },
+            onSend = { to, subj, body ->
+                activeModal = null
+                onSendEmail(to, subj, body)
+            }
+        )
+        ConnectorId.CALL_MANAGER -> CallManagerDialog(
+            onDismiss = { activeModal = null },
+            onPlaceCall = { target ->
+                activeModal = null
+                onPlaceCall(target)
+            },
+            onAnswerCall = {
+                activeModal = null
+                onAnswerCall()
+            },
+            onEndCall = {
+                activeModal = null
+                onEndCall()
+            },
+            onOpenCallLogs = {
+                activeModal = null
+                onOpenCallLogs()
+            }
+        )
+        else -> Unit
+    }
+}
+
+@Composable
+private fun QuickMessageDialog(
+    title: String,
+    recipientLabel: String,
+    recipientHint: String,
+    messageLabel: String,
+    actionLabel: String,
+    onDismiss: () -> Unit,
+    onSend: (String, String) -> Unit
+) {
+    var recipient by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = recipient,
+                    onValueChange = { recipient = it },
+                    label = { Text(recipientLabel) },
+                    placeholder = { Text(recipientHint) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = message,
+                    onValueChange = { message = it },
+                    label = { Text(messageLabel) },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSend(recipient, message) },
+                colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack)
+            ) { Text(actionLabel) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun QuickEmailDialog(
+    onDismiss: () -> Unit,
+    onSend: (String, String, String) -> Unit
+) {
+    var to by remember { mutableStateOf("") }
+    var subject by remember { mutableStateOf("") }
+    var body by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("Compose Email") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = to,
+                    onValueChange = { to = it },
+                    label = { Text("To (email or contact name)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = subject,
+                    onValueChange = { subject = it },
+                    label = { Text("Subject") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = body,
+                    onValueChange = { body = it },
+                    label = { Text("Message body") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSend(to, subject, body) },
+                colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack)
+            ) { Text("Open Mail") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
+}
+
+@Composable
+private fun CallManagerDialog(
+    onDismiss: () -> Unit,
+    onPlaceCall: (String) -> Unit,
+    onAnswerCall: () -> Unit,
+    onEndCall: () -> Unit,
+    onOpenCallLogs: () -> Unit
+) {
+    var target by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
+        title = { Text("Call Manager") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = target,
+                    onValueChange = { target = it },
+                    label = { Text("Contact name or phone number") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    onClick = { onPlaceCall(target) },
+                    colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.CallMade, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Place Call")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = onAnswerCall, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.CallReceived, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Answer")
+                    }
+                    OutlinedButton(onClick = onEndCall, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.CallEnd, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("End")
+                    }
+                }
+                OutlinedButton(onClick = onOpenCallLogs, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Recent Calls")
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
 }
 
 @Composable
@@ -374,8 +668,10 @@ fun AppLauncherSubScreen(
 
 private fun connectorIcon(id: ConnectorId): ImageVector = when (id) {
     ConnectorId.PHONE_DIALER -> Icons.Default.Call
+    ConnectorId.CALL_MANAGER -> Icons.Default.PhoneInTalk
     ConnectorId.SMS_MESSAGES -> Icons.Default.Sms
     ConnectorId.WHATSAPP -> Icons.Default.Chat
+    ConnectorId.INSTAGRAM -> Icons.Default.PhotoCamera
     ConnectorId.EMAIL -> Icons.Default.Email
     ConnectorId.ALARMS -> Icons.Default.Alarm
     ConnectorId.CALENDAR -> Icons.Default.CalendarMonth

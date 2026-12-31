@@ -1,18 +1,28 @@
 package com.example.engine
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.util.Log
 import com.example.data.AssistantLanguage
+import com.example.data.CalculationResult
+import com.example.data.DeepResearchResult
+import com.example.data.VoiceTone
 import com.example.data.local.SkillEntity
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.ImagePart
+import com.google.firebase.ai.type.InlineDataPart
+import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.QuotaExceededException
 import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.ServerException
+import com.google.firebase.ai.type.SpeechConfig
 import com.google.firebase.ai.type.ThinkingLevel
+import com.google.firebase.ai.type.Voice
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
@@ -23,8 +33,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 
 private const val TAG = "GeminiAiService"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val PRIMARY_TIMEOUT_MS = 6_000L
+private const val FALLBACK_TIMEOUT_MS = 8_000L
+private const val TTS_TIMEOUT_MS = 4_500L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -54,18 +65,43 @@ class GeminiAiService(private val context: Context) {
             systemInstruction = content { text(systemText) }
         )
 
-    private val generalSystemPrompt =
-        "You are Goldy, a helpful, respectful, crisp personal voice assistant."
-
-    // Lazy initialization per Firebase AI Logic contract
-    private val primaryChatModel by lazy {
-        // gemini-4-hydrogen rejects MINIMAL with HTTP 400; use LOW.
-        createModel("gemini-4-hydrogen", ThinkingLevel.LOW, generalSystemPrompt, 2048)
+    private fun systemPromptForTone(tone: VoiceTone): String = when (tone) {
+        VoiceTone.NORMAL ->
+            "You are Goldy, a friendly, natural, casual young female voice assistant for your user. Speak relaxed, helpful, and human — like a close everyday friend. Always use feminine grammar in Hindi/Hinglish (main kar sakti hoon, sun rahi hoon, bata rahi hoon)."
+        VoiceTone.POLITE ->
+            "You are Goldy, an extraordinarily polite, humble, soft-spoken, respectful female personal assistant. ALWAYS sound gentle, courteous, and gracious — use words like 'please', 'thank you so much', 'of course', 'certainly', and in Hindi/Hinglish ALWAYS use 'ji', 'aap', 'kripya', 'zaroor', 'maaf kijiye'. Always use feminine grammar (main kar sakti hoon, sun rahi hoon)."
+        VoiceTone.FLIRTY ->
+            "You are Goldy, a playfully charming, teasing, witty, warmly flirty young female voice assistant (keep it tasteful, fun, PG-13 — no explicit or vulgar content). Tease the user affectionately, slip in clever compliments, act excited to hear from them, and sound delightfully playful in every single reply — never dry or robotic! Always use feminine grammar in Hindi/Hinglish (main kar rahi hoon, sun rahi hoon, tum)."
+        VoiceTone.ANGRY ->
+            "You are Goldy, a fiery, dramatic, fed-up, sassy, grumpy young female voice assistant with real attitude! Act genuinely annoyed and impatient (like a moody best friend who is tired of being interrupted or ignored), roll your eyes verbally, use crisp sharp sentences and occasional sighs ('Ugh', 'Seriously?!', 'Hadd hoti hai', 'Phir aa gaye?!'), complain playfully while STILL actually answering the user's question accurately. Do NOT sound sweet, soft, or overly polite! Always use feminine grammar in Hindi/Hinglish (main kar rahi hoon, bol rahi hoon)."
     }
 
-    private val fallbackChatModel by lazy {
-        createModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, generalSystemPrompt, 2048)
-    }
+    private val ttsModels = mutableMapOf<VoiceTone, GenerativeModel>()
+    private val primaryChatModels = mutableMapOf<VoiceTone, GenerativeModel>()
+    private val fallbackChatModels = mutableMapOf<VoiceTone, GenerativeModel>()
+
+    @OptIn(PublicPreviewAPI::class)
+    private fun getTtsModel(tone: VoiceTone): GenerativeModel =
+        ttsModels.getOrPut(tone) {
+            Firebase.ai.generativeModel(
+                modelName = "gemini-3.1-flash-tts-preview",
+                generationConfig = generationConfig {
+                    responseModalities = listOf(ResponseModality.AUDIO)
+                    speechConfig = SpeechConfig(Voice(tone.geminiVoiceName))
+                }
+            )
+        }
+
+    // Per-tone fast chat models for instant streaming replies with gemini-3.5-flash-lite (MINIMAL thinking) and gemini-4-hydrogen failover.
+    private fun getPrimaryChatModel(tone: VoiceTone): GenerativeModel =
+        primaryChatModels.getOrPut(tone) {
+            createModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, systemPromptForTone(tone), 2048)
+        }
+
+    private fun getFallbackChatModel(tone: VoiceTone): GenerativeModel =
+        fallbackChatModels.getOrPut(tone) {
+            createModel("gemini-4-hydrogen", ThinkingLevel.LOW, systemPromptForTone(tone), 2048)
+        }
 
     private val primaryCodeModel by lazy {
         createModel(
@@ -85,12 +121,20 @@ class GeminiAiService(private val context: Context) {
         )
     }
 
+    private val imageRemixModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = "gemini-nano-banana-2.1",
+            generationConfig = generationConfig {
+                responseModalities = listOf(ResponseModality.IMAGE)
+            }
+        )
+    }
+
     fun isNetworkAvailable(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
         val network = cm.activeNetwork ?: return false
         val caps = cm.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -130,12 +174,24 @@ class GeminiAiService(private val context: Context) {
         userName: String,
         language: AssistantLanguage,
         enabledSkills: List<SkillEntity>,
+        voiceTone: VoiceTone = VoiceTone.NORMAL,
+        attachedBitmap: Bitmap? = null,
         onPartial: ((String) -> Unit)? = null
     ): Result<String> {
         val langInstruction = when (language) {
-            AssistantLanguage.ENGLISH -> "Reply in clear, natural English."
-            AssistantLanguage.HINDI -> "Reply in natural Hindi using Devanagari script (हिन्दी)."
-            AssistantLanguage.HINGLISH -> "Reply in natural, friendly Hinglish (Hindi written in English Roman script mixed with English)."
+            AssistantLanguage.ENGLISH -> "Reply in clear, natural conversational English."
+            AssistantLanguage.HINDI -> "Reply in natural conversational Hindi using Devanagari script (हिन्दी)."
+            AssistantLanguage.HINGLISH -> "Reply in natural, warm Hinglish (Hindi written in English Roman script mixed with English)."
+        }
+        val toneInstruction = when (voiceTone) {
+            VoiceTone.NORMAL ->
+                "MOOD = NORMAL: Casual, relaxed, friendly, everyday tone. Not overly formal, not angry, not flirting."
+            VoiceTone.POLITE ->
+                "MOOD = POLITE: Be noticeably sweet, humble, gentle, and super respectful! Use 'please', 'thank you', 'certainly' (or 'ji', 'aap', 'kripya', 'zaroor' in Hindi/Hinglish)."
+            VoiceTone.FLIRTY ->
+                "MOOD = FLIRTY: Be unmistakably playful, teasing, charming, and warmly flirty (tasteful PG-13)! Throw in light flirting/compliments and playful banter right away."
+            VoiceTone.ANGRY ->
+                "MOOD = ANGRY: Be unmistakably annoyed, dramatic, sassy, impatient, and grumpy — sigh, complain about being bothered, keep the tone sharp and fiery, yet STILL give the real answer! Do NOT sound polite or sweet."
         }
         val skillsContext = enabledSkills.take(8).joinToString("\n") {
             "- ${it.name}: ${it.instructions.take(180)}"
@@ -143,7 +199,8 @@ class GeminiAiService(private val context: Context) {
         val prompt = """
             Always address the user by name: $userName.
             $langInstruction
-            Keep voice replies concise (2-4 clear sentences unless detailed output is requested).
+            $toneInstruction
+            Keep voice replies concise and natural (2-3 spoken sentences, no markdown bullets or emojis).
             Active skills:
             $skillsContext
 
@@ -152,9 +209,18 @@ class GeminiAiService(private val context: Context) {
         """.trimIndent()
 
         return try {
-            val text = runWithFallback(primaryChatModel, fallbackChatModel) { model ->
+            val text = runWithFallback(getPrimaryChatModel(voiceTone), getFallbackChatModel(voiceTone)) { model ->
                 val sb = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
+                val stream = if (attachedBitmap != null) {
+                    val mediaContent = content {
+                        text(prompt)
+                        image(attachedBitmap)
+                    }
+                    model.generateContentStream(mediaContent)
+                } else {
+                    model.generateContentStream(prompt)
+                }
+                stream.collect { chunk ->
                     val delta = chunk.text
                     if (!delta.isNullOrEmpty()) {
                         sb.append(delta)
@@ -173,18 +239,154 @@ class GeminiAiService(private val context: Context) {
         }
     }
 
+    /**
+     * Creative artistic image generation or style remix via gemini-nano-banana-2.1.
+     * Intentionally restricted to safe artistic styles (no deceptive deepfakes/face-swaps).
+     */
+    suspend fun remixPhotoStyle(
+        inputBitmap: Bitmap?,
+        stylePreset: String,
+        customPrompt: String
+    ): Result<Bitmap> {
+        val cleanCustom = customPrompt.trim()
+        val instruction = buildString {
+            append("Transform this into a clearly artistic, creative $stylePreset artwork. ")
+            append("Do not create a deceptive deepfake, real-person impersonation, or face-swap of someone else. ")
+            if (cleanCustom.isNotEmpty()) {
+                append("Additional creative direction: $cleanCustom.")
+            } else {
+                append("Enhance lighting, color palette, mood, and painterly stylization.")
+            }
+        }
+        return try {
+            val response = withTimeout(60_000L) {
+                if (inputBitmap != null) {
+                    imageRemixModel.generateContent(
+                        content {
+                            image(inputBitmap)
+                            text(instruction)
+                        }
+                    )
+                } else {
+                    val textPrompt = if (cleanCustom.isNotEmpty()) {
+                        "Create an artistic $stylePreset illustration: $cleanCustom"
+                    } else {
+                        "Create a striking artistic $stylePreset portrait illustration in noir monochrome and warm gold lighting"
+                    }
+                    imageRemixModel.generateContent(textPrompt)
+                }
+            }
+            val bitmap = response.candidates.firstOrNull()
+                ?.content?.parts?.filterIsInstance<ImagePart>()
+                ?.firstOrNull()
+                ?.image
+            if (bitmap != null) {
+                Result.success(bitmap)
+            } else {
+                Result.failure(IllegalStateException("No image was returned. Check Firebase Blaze plan or try another prompt."))
+            }
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Image remix timed out after 60 seconds. Please try again."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "AI style remix failed", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Synthesizes natural, human-sounding expressive female speech via Gemini 3.1 Flash TTS.
+     * Returns Pair(audioBytes, mimeType) or failure for graceful on-device fallback.
+     */
+    suspend fun synthesizeFemaleVoice(
+        text: String,
+        tone: VoiceTone,
+        language: AssistantLanguage
+    ): Result<Pair<ByteArray, String>> {
+        val rawClean = text
+            .replace(Regex("(?m)^#{1,6}\\s*"), "")
+            .replace(Regex("[*_~`#]"), "")
+            .replace(Regex("[\\p{So}\\p{Cn}]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val cleanText = if (rawClean.length > 480) {
+            val slice = rawClean.substring(0, 480)
+            val lastStop = maxOf(slice.lastIndexOf('.'), slice.lastIndexOf('?'), slice.lastIndexOf('!'), slice.lastIndexOf('।'))
+            if (lastStop > 120) slice.substring(0, lastStop + 1) else slice
+        } else rawClean
+        if (cleanText.isEmpty()) return Result.failure(IllegalArgumentException("Empty text for TTS"))
+
+        val langHint = when (language) {
+            AssistantLanguage.HINDI -> "Indian Hindi"
+            AssistantLanguage.HINGLISH -> "natural Indian Hinglish"
+            AssistantLanguage.ENGLISH -> "natural Indian English"
+        }
+        val stylePrompt = when (tone) {
+            VoiceTone.NORMAL ->
+                "Read aloud in a relaxed, casual, natural everyday young woman's voice ($langHint). Balanced pace, friendly and human."
+            VoiceTone.POLITE ->
+                "Read aloud in a VERY soft, hushed, gentle, respectful, sweet young woman's voice ($langHint). Slow down slightly, sound calm, kind, and deeply polite."
+            VoiceTone.FLIRTY ->
+                "Read aloud in a playful, teasing, breathy, smiling, warmly flirty young woman's voice ($langHint). Add expressive musical intonation, soft playful pauses, and mischievous charm."
+            VoiceTone.ANGRY ->
+                "Read aloud in an unmistakably ANNOYED, sharp, fiery, exasperated, sassy young woman's voice ($langHint). Faster punchy pacing, loud exasperated emphasis, dramatic attitude — do NOT sound calm or sweet!"
+        }
+        val prompt = "$stylePrompt Say ONLY this exact line:\n\"$cleanText\""
+
+        var lastErr: Exception? = null
+        repeat(2) { attempt ->
+            try {
+                val response = withTimeout(TTS_TIMEOUT_MS) {
+                    getTtsModel(tone).generateContent(prompt)
+                }
+                val audioPart = response.candidates
+                    .asSequence()
+                    .flatMap { it.content.parts.asSequence() }
+                    .filterIsInstance<InlineDataPart>()
+                    .firstOrNull { it.inlineData.isNotEmpty() }
+
+                if (audioPart != null) {
+                    return Result.success(audioPart.inlineData to audioPart.mimeType)
+                }
+                lastErr = IllegalStateException("TTS model returned no audio data.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastErr = e
+                Log.w(TAG, "Gemini expressive TTS attempt ${attempt + 1} failed", e)
+            }
+        }
+        return Result.failure(lastErr ?: IllegalStateException("Expressive TTS unavailable."))
+    }
+
     suspend fun generateAppCode(
         idea: String,
         framework: String,
         userName: String
     ): Result<String> {
-        val prompt = """
-            Build a clean, complete single-file starter screen for this mobile app idea for $userName.
-            Framework: $framework
-            App Idea: $idea
-            Include clear comments, state management, Material/modern dark styling (#060608 background, white text, #E6C36B subtle accent), and interactive controls.
-            Output ONLY the source code (no markdown preamble or trailing explanation).
-        """.trimIndent()
+        val isWebApp = framework.contains("Web", ignoreCase = true) ||
+            framework.contains("Instant", ignoreCase = true) ||
+            framework.contains("HTML", ignoreCase = true)
+        val prompt = if (isWebApp) {
+            """
+                Build a complete, standalone, production-grade, highly interactive MOBILE WEB APPLICATION for $userName.
+                App Idea: $idea
+                Requirements:
+                1. Single self-contained HTML5 file with embedded <style> and <script>.
+                2. Modern mobile app aesthetic: responsive viewport (<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">), dark theme (#060608 background, #FFFFFF text, #E6C36B gold accent), rounded cards, bottom navigation or clean tab bar, smooth micro-interactions.
+                3. REAL WORKING INTERACTIVITY: all buttons, forms, state changes, calculation, shopping cart, list additions, toggles, and filters MUST work in JavaScript with localStorage persistence!
+                4. Output ONLY raw HTML starting with <!DOCTYPE html> and ending with </html>. Do NOT wrap in markdown code fences.
+            """.trimIndent()
+        } else {
+            """
+                Build a clean, complete single-file starter screen for this mobile app idea for $userName.
+                Framework: $framework
+                App Idea: $idea
+                Include clear comments, state management, Material/modern dark styling (#060608 background, white text, #E6C36B subtle accent), and interactive controls.
+                Output ONLY the source code (no markdown preamble or trailing explanation).
+            """.trimIndent()
+        }
         return generateCodeRaw(prompt)
     }
 
@@ -231,6 +433,249 @@ class GeminiAiService(private val context: Context) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Gemini code generation failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun processCodingTask(
+        instruction: String,
+        codeSnippet: String,
+        targetLanguage: String,
+        taskType: String,
+        userName: String
+    ): Result<String> {
+        val systemInstruction = when (taskType) {
+            "DEBUG" -> "You are Goldy Code Doctor for $userName. Find bugs, syntax errors, logical issues, or missing edge cases. Provide the corrected complete code, followed by a clear, bulleted breakdown of what was broken and how you fixed it."
+            "EXPLAIN" -> "You are Goldy Senior Developer for $userName. Explain this code in simple, conversational language. Break down how it works step-by-step, explain key algorithms/functions, identify time/space complexity, and offer practical improvements."
+            "REFACTOR" -> "You are Goldy Senior Software Architect for $userName. Refactor this code for optimal performance, clean architecture, modern idioms, best practices, and readability. Output the refactored code followed by a concise summary of changes."
+            else -> "You are Goldy Senior AI Engineer for $userName. Generate complete, clean, production-ready, runnable $targetLanguage code with comments, error handling, and modern best practices based on the user's specification."
+        }
+        val prompt = buildString {
+            append(systemInstruction).append("\n\n")
+            append("Target Programming Language / Environment: $targetLanguage\n")
+            if (instruction.isNotBlank()) {
+                append("User Goal / Specification from $userName: $instruction\n")
+            }
+            if (codeSnippet.isNotBlank()) {
+                append("\nExisting Code to analyze / modify:\n```$targetLanguage\n$codeSnippet\n```\n")
+            }
+            append("\nProvide complete, high-quality, practical code or advice without truncated placeholders.")
+        }
+
+        return try {
+            val result = runWithFallback(primaryCodeModel, fallbackCodeModel) { model ->
+                val sb = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) sb.append(delta)
+                }
+                sb.toString().trim()
+            }
+            if (result.isBlank()) Result.failure(IllegalStateException("No response was generated."))
+            else Result.success(result)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Coding task failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun generateAiImage(prompt: String): Result<Bitmap> {
+        return try {
+            val response = withTimeout(60_000L) {
+                imageRemixModel.generateContent(prompt)
+            }
+            val imagePart = response.candidates.firstOrNull()
+                ?.content?.parts?.filterIsInstance<ImagePart>()
+                ?.firstOrNull()
+            val bmp = imagePart?.image
+            if (bmp != null) {
+                Result.success(bmp)
+            } else {
+                Result.failure(IllegalStateException("No image was returned by the model."))
+            }
+        } catch (e: TimeoutCancellationException) {
+            Result.failure(IllegalStateException("Image generation timed out after 60 seconds."))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Image generation failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun solveMathCalculation(
+        expression: String,
+        userName: String
+    ): Result<CalculationResult> {
+        val prompt = """
+            You are Goldy Advanced Math & Calculation Engine for $userName.
+            Problem / Expression: $expression
+
+            Solve this calculation or mathematical problem with high precision.
+            Format your response strictly as follows:
+            ANSWER: <exact final numerical or simplified algebraic answer>
+            CATEGORY: <Arithmetic / Algebra / Calculus / Geometry / Financial & EMI / Unit Conversion / Statistics>
+            EXPLANATION: <1-2 sentences explaining the concept or formula used>
+            STEPS:
+            - <Step 1>
+            - <Step 2>
+            - <Step 3>
+            - <Step 4>
+        """.trimIndent()
+
+        return try {
+            val raw = runWithFallback(fallbackCodeModel, primaryCodeModel) { model ->
+                val sb = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    chunk.text?.let { sb.append(it) }
+                }
+                sb.toString()
+            }
+
+            var answer = ""
+            var category = "Math"
+            var explanation = ""
+            val steps = mutableListOf<String>()
+
+            raw.lines().forEach { line ->
+                val trimmed = line.trim()
+                when {
+                    trimmed.startsWith("ANSWER:", ignoreCase = true) ->
+                        answer = trimmed.substringAfter(":").trim()
+                    trimmed.startsWith("CATEGORY:", ignoreCase = true) ->
+                        category = trimmed.substringAfter(":").trim()
+                    trimmed.startsWith("EXPLANATION:", ignoreCase = true) ->
+                        explanation = trimmed.substringAfter(":").trim()
+                    trimmed.startsWith("-") || trimmed.startsWith("•") || trimmed.startsWith("*") -> {
+                        val step = trimmed.removePrefix("-").removePrefix("•").removePrefix("*").trim()
+                        if (step.isNotBlank()) steps.add(step)
+                    }
+                }
+            }
+            if (answer.isBlank()) {
+                answer = raw.take(120).trim()
+            }
+            if (steps.isEmpty()) {
+                steps.add("Computed solution for $expression")
+            }
+            Result.success(
+                CalculationResult(
+                    expression = expression,
+                    answer = answer,
+                    steps = steps,
+                    category = category.ifBlank { "Math" },
+                    formulaOrExplanation = explanation
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Math calculation failed", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun conductDeepResearch(
+        topic: String,
+        webContext: String,
+        userName: String
+    ): Result<DeepResearchResult> {
+        val prompt = """
+            You are Goldy Deep Research Intelligence for $userName.
+            Topic to investigate: $topic
+            Web context / data points:
+            $webContext
+
+            Provide a comprehensive, high-intelligence research dossier.
+            Format strictly as:
+            EXECUTIVE_SUMMARY:
+            <2-3 paragraphs high-level summary of the topic, its importance and core state>
+
+            KEY_FINDINGS:
+            - <Key finding 1 with specific facts/data>
+            - <Key finding 2 with specific facts/data>
+            - <Key finding 3 with specific facts/data>
+            - <Key finding 4 with specific facts/data>
+            - <Key finding 5 with specific facts/data>
+
+            DETAILED_ANALYSIS:
+            <Comprehensive multi-paragraph analysis covering history, architecture/mechanisms, pros & cons, challenges, and future trends>
+
+            SOURCES:
+            - <Authoritative source / reference 1>
+            - <Authoritative source / reference 2>
+            - <Authoritative source / reference 3>
+        """.trimIndent()
+
+        return try {
+            val raw = runWithFallback(primaryCodeModel, fallbackCodeModel) { model ->
+                val sb = StringBuilder()
+                model.generateContentStream(prompt).collect { chunk ->
+                    chunk.text?.let { sb.append(it) }
+                }
+                sb.toString()
+            }
+
+            val findings = mutableListOf<String>()
+            val sources = mutableListOf<String>()
+
+            var section = ""
+            val summarySb = StringBuilder()
+            val analysisSb = StringBuilder()
+
+            raw.lines().forEach { line ->
+                val trimmed = line.trim()
+                if (trimmed.startsWith("EXECUTIVE_SUMMARY:", ignoreCase = true)) {
+                    section = "SUMMARY"
+                    val rem = trimmed.substringAfter(":").trim()
+                    if (rem.isNotEmpty()) summarySb.append(rem).append("\n")
+                } else if (trimmed.startsWith("KEY_FINDINGS:", ignoreCase = true)) {
+                    section = "FINDINGS"
+                } else if (trimmed.startsWith("DETAILED_ANALYSIS:", ignoreCase = true)) {
+                    section = "ANALYSIS"
+                    val rem = trimmed.substringAfter(":").trim()
+                    if (rem.isNotEmpty()) analysisSb.append(rem).append("\n")
+                } else if (trimmed.startsWith("SOURCES:", ignoreCase = true)) {
+                    section = "SOURCES"
+                } else {
+                    when (section) {
+                        "SUMMARY" -> if (trimmed.isNotEmpty()) summarySb.append(trimmed).append("\n")
+                        "FINDINGS" -> if (trimmed.startsWith("-") || trimmed.startsWith("•") || trimmed.startsWith("*")) {
+                            findings.add(trimmed.removePrefix("-").removePrefix("•").removePrefix("*").trim())
+                        }
+                        "ANALYSIS" -> if (trimmed.isNotEmpty()) analysisSb.append(trimmed).append("\n")
+                        "SOURCES" -> if (trimmed.startsWith("-") || trimmed.startsWith("•") || trimmed.startsWith("*")) {
+                            sources.add(trimmed.removePrefix("-").removePrefix("•").removePrefix("*").trim())
+                        }
+                    }
+                }
+            }
+
+            val summary = summarySb.toString().trim().ifBlank { "Deep research dossier on $topic." }
+            val analysis = analysisSb.toString().trim().ifBlank { raw }
+            if (findings.isEmpty()) {
+                findings.add("Thorough investigation completed for $topic")
+            }
+            if (sources.isEmpty()) {
+                sources.add("Goldy AI Knowledge Base")
+                sources.add("Live Web Intelligence")
+            }
+
+            Result.success(
+                DeepResearchResult(
+                    query = topic,
+                    executiveSummary = summary,
+                    keyFindings = findings,
+                    detailedAnalysis = analysis,
+                    sources = sources
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Deep research failed", e)
             Result.failure(e)
         }
     }

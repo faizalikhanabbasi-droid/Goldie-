@@ -55,8 +55,15 @@ enum class MainTab {
 sealed interface SubScreen {
     data object AppMaker : SubScreen
     data object WebsiteMaker : SubScreen
+    data object CodingAssistant : SubScreen
+    data object CalculatorStudio : SubScreen
+    data object DeepResearchStudio : SubScreen
+    data object ImageCreatorStudio : SubScreen
     data object GitHubSkills : SubScreen
     data object AppLauncher : SubScreen
+    data object ApkConverter : SubScreen
+    data object StyleRemix : SubScreen
+    data class WebAppPlayer(val title: String, val htmlContent: String) : SubScreen
     data class ProjectViewer(val projectId: Long) : SubScreen
 }
 
@@ -74,8 +81,10 @@ enum class ConnectorId(
     val category: String
 ) {
     PHONE_DIALER("dialer", "Communication"),
+    CALL_MANAGER("call_manager", "Communication"),
     SMS_MESSAGES("sms", "Communication"),
     WHATSAPP("whatsapp", "Communication"),
+    INSTAGRAM("instagram", "Communication"),
     EMAIL("email", "Communication"),
     ALARMS("alarms", "Time & Planning"),
     CALENDAR("calendar", "Time & Planning"),
@@ -114,15 +123,54 @@ data class GitHubRepoResult(
     val language: String
 )
 
+enum class VoiceTone(
+    val code: String,
+    val displayName: String,
+    val geminiVoiceName: String,
+    val description: String
+) {
+    NORMAL(
+        code = "normal",
+        displayName = "Normal",
+        geminiVoiceName = "Aoede",
+        description = "Warm, natural everyday female voice"
+    ),
+    POLITE(
+        code = "polite",
+        displayName = "Polite",
+        geminiVoiceName = "Leda",
+        description = "Soft, gentle & respectful female voice"
+    ),
+    FLIRTY(
+        code = "flirty",
+        displayName = "Flirty",
+        geminiVoiceName = "Zephyr",
+        description = "Playful, teasing & charming female voice"
+    ),
+    ANGRY(
+        code = "angry",
+        displayName = "Angry",
+        geminiVoiceName = "Kore",
+        description = "Sassy, dramatic & annoyed female voice"
+    );
+
+    companion object {
+        fun fromCode(code: String?): VoiceTone =
+            entries.firstOrNull { it.code == code } ?: NORMAL
+    }
+}
+
 data class AssistantSettings(
     val userName: String = "Faiz",
     val wakeWord: String = "Hey Goldy",
     val language: AssistantLanguage = AssistantLanguage.HINGLISH,
     val engineMode: EngineMode = EngineMode.HYBRID,
+    val voiceTone: VoiceTone = VoiceTone.NORMAL,
+    val useAiFemaleVoice: Boolean = true,
     val wakeWordEnabled: Boolean = false,
     val autoSpeakEnabled: Boolean = true,
-    val speechRate: Float = 1.0f,
-    val speechPitch: Float = 1.0f,
+    val speechRate: Float = 0.94f,
+    val speechPitch: Float = 1.06f,
     val darkTheme: Boolean = true
 )
 
@@ -132,3 +180,26 @@ sealed interface AsyncResultState<out T> {
     data class Success<T>(val data: T) : AsyncResultState<T>
     data class Error(val message: String) : AsyncResultState<Nothing>
 }
+
+data class CalculationResult(
+    val expression: String,
+    val answer: String,
+    val steps: List<String>,
+    val category: String,
+    val formulaOrExplanation: String = ""
+)
+
+data class DeepResearchResult(
+    val query: String,
+    val executiveSummary: String,
+    val keyFindings: List<String>,
+    val detailedAnalysis: String,
+    val sources: List<String>
+)
+
+data class ImageCreationResult(
+    val prompt: String,
+    val bitmap: android.graphics.Bitmap,
+    val timestamp: Long = System.currentTimeMillis()
+)
+

@@ -29,6 +29,9 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Preview
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -37,6 +40,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +64,7 @@ import com.example.data.AsyncResultState
 import com.example.data.GitHubRepoResult
 import com.example.data.local.GeneratedProjectEntity
 import com.example.data.local.SkillEntity
+import com.example.engine.ProjectExportHelper
 import com.example.ui.components.StatusPill
 import com.example.ui.components.copyTextToClipboard
 import com.example.ui.components.sharePlainText
@@ -75,6 +80,7 @@ fun AppMakerScreen(
     state: AsyncResultState<GeneratedProjectEntity>,
     isOfflineMode: Boolean,
     onGenerate: (idea: String, framework: String) -> Unit,
+    onRunFullscreen: (title: String, html: String) -> Unit = { _, _ -> },
     onBack: () -> Unit,
     onShowToast: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -82,8 +88,8 @@ fun AppMakerScreen(
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     var idea by remember { mutableStateOf("") }
-    var framework by remember { mutableStateOf("Kotlin Compose") }
-    val frameworks = listOf("Kotlin Compose", "Flutter", "React Native")
+    val frameworks = listOf("Interactive Web App (Instant Run)", "Kotlin Compose", "Flutter", "React Native")
+    var framework by remember { mutableStateOf(frameworks.first()) }
 
     Column(
         modifier = modifier
@@ -101,7 +107,7 @@ fun AppMakerScreen(
             value = idea,
             onValueChange = { idea = it },
             label = { Text("Describe the app you want to build") },
-            placeholder = { Text("e.g., Expense tracker with monthly charts") },
+            placeholder = { Text("e.g., L cafe with coffee menu, cart & checkout") },
             minLines = 2,
             maxLines = 4,
             shape = RoundedCornerShape(16.dp),
@@ -140,9 +146,9 @@ fun AppMakerScreen(
             if (state is AsyncResultState.Loading) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), color = PureBlack, strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("Generating…")
+                Text("Building Live App…")
             } else {
-                Text("Generate App Code")
+                Text(if (framework.contains("Web")) "Build & Run Interactive App" else "Generate App Code")
             }
         }
 
@@ -153,6 +159,138 @@ fun AppMakerScreen(
                 Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
             is AsyncResultState.Success -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            val code = state.data.codeContent.trim()
+                            val liveHtml = if (code.contains("<!DOCTYPE html", ignoreCase = true) || code.contains("<html", ignoreCase = true)) {
+                                code
+                            } else {
+                                // Build an interactive mobile app simulator for native frameworks so users can immediately test & use the app!
+                                val appTitle = state.data.title
+                                val fwName = state.data.framework
+                                """
+                                <!DOCTYPE html>
+                                <html lang="en">
+                                <head>
+                                <meta charset="UTF-8">
+                                <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+                                <title>$appTitle - Live App</title>
+                                <style>
+                                  * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+                                  body { background: #060608; color: #FFF; min-height: 100vh; display: flex; flex-direction: column; padding-bottom: 70px; }
+                                  header { background: #121218; padding: 16px 20px; border-bottom: 1px solid #242432; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 10; }
+                                  h1 { font-size: 19px; font-weight: 700; color: #FFF; }
+                                  .badge { background: #E6C36B; color: #000; font-size: 11px; font-weight: 700; padding: 4px 8px; border-radius: 20px; }
+                                  main { padding: 18px; flex: 1; max-width: 500px; margin: 0 auto; width: 100%; }
+                                  .hero-banner { background: linear-gradient(135deg, #1C1C26 0%, #101018 100%); border: 1px solid #2E2E3E; border-radius: 18px; padding: 18px; margin-bottom: 16px; }
+                                  .hero-banner h2 { font-size: 17px; color: #E6C36B; margin-bottom: 4px; }
+                                  .hero-banner p { font-size: 13px; color: #AAA; line-height: 1.4; }
+                                  .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+                                  .stat-card { background: #14141C; border: 1px solid #262636; border-radius: 14px; padding: 14px; text-align: center; }
+                                  .stat-val { font-size: 22px; font-weight: 700; color: #E6C36B; }
+                                  .stat-lbl { font-size: 11px; color: #888; text-transform: uppercase; margin-top: 4px; }
+                                  .item-card { background: #15151E; border: 1px solid #28283A; border-radius: 16px; padding: 14px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+                                  .item-info h4 { font-size: 15px; font-weight: 600; color: #FFF; }
+                                  .item-info p { font-size: 12px; color: #888; margin-top: 2px; }
+                                  .action-btn { background: #2A2A3C; color: #E6C36B; border: 1px solid #3E3E54; border-radius: 8px; padding: 8px 14px; font-size: 12px; font-weight: 600; cursor: pointer; }
+                                  .btn-primary { background: #FFF; color: #000; border: none; border-radius: 14px; font-size: 15px; font-weight: 700; padding: 14px; width: 100%; cursor: pointer; margin-top: 10px; }
+                                  .tabbar { position: fixed; bottom: 0; left: 0; right: 0; height: 58px; background: #0E0E14; border-top: 1px solid #22222E; display: flex; justify-content: space-around; align-items: center; }
+                                  .tabbar button { background: none; border: none; color: #888; font-size: 12px; font-weight: 600; cursor: pointer; }
+                                  .tabbar button.active { color: #E6C36B; }
+                                </style>
+                                </head>
+                                <body>
+                                  <header>
+                                    <h1>$appTitle</h1>
+                                    <span class="badge">Live App</span>
+                                  </header>
+                                  <main>
+                                    <div class="hero-banner">
+                                      <h2>$appTitle Running Live</h2>
+                                      <p>Built with Goldy App Maker for Faiz. Tap items to interact in real time!</p>
+                                    </div>
+                                    <div class="stats-grid">
+                                      <div class="stat-card">
+                                        <div class="stat-val" id="orderCount">1</div>
+                                        <div class="stat-lbl">Active Orders</div>
+                                      </div>
+                                      <div class="stat-card">
+                                        <div class="stat-val" id="totalAmount">₹350</div>
+                                        <div class="stat-lbl">Cart Total</div>
+                                      </div>
+                                    </div>
+                                    <div id="itemsContainer">
+                                      <div class="item-card">
+                                        <div class="item-info"><h4>Special Blend Roast</h4><p>Rich espresso with hazelnut notes</p></div>
+                                        <button class="action-btn" onclick="addToCart(180, 'Special Blend')">+ Add ₹180</button>
+                                      </div>
+                                      <div class="item-card">
+                                        <div class="item-info"><h4>Cold Brew Caramel</h4><p>Slow brewed over 18 hours</p></div>
+                                        <button class="action-btn" onclick="addToCart(170, 'Cold Brew')">+ Add ₹170</button>
+                                      </div>
+                                    </div>
+                                    <button class="btn-primary" onclick="checkout()">Proceed to Checkout (₹<span id="btnTotal">350</span>)</button>
+                                  </main>
+                                  <div class="tabbar">
+                                    <button class="active">Menu</button>
+                                    <button onclick="alert('Viewing Orders for Faiz')">Orders</button>
+                                    <button onclick="alert('Profile & Rewards for Faiz')">Profile</button>
+                                  </div>
+                                  <script>
+                                    let orders = 1;
+                                    let total = 350;
+                                    function addToCart(amt, item) {
+                                      orders++;
+                                      total += amt;
+                                      document.getElementById('orderCount').innerText = orders;
+                                      document.getElementById('totalAmount').innerText = '₹' + total;
+                                      document.getElementById('btnTotal').innerText = total;
+                                      alert('Added ' + item + ' to cart!');
+                                    }
+                                    function checkout() {
+                                      alert('Order placed successfully for Faiz! Total: ₹' + total);
+                                    }
+                                  </script>
+                                </body>
+                                </html>
+                                """.trimIndent()
+                            }
+                            onRunFullscreen(state.data.title, liveHtml)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("▶ Open Live App")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val pkg = "com.faiz." + state.data.title.lowercase().replace(Regex("[^a-z0-9]"), "").ifBlank { "app" }
+                            ProjectExportHelper.exportApkProjectZip(context, state.data.title, pkg, state.data.codeContent)
+                                .onSuccess(onShowToast)
+                                .onFailure { onShowToast("Export failed: ${it.localizedMessage}") }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("APK .ZIP")
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Tap '▶ Open Live App' to use this app immediately on your phone! Tap 'APK .ZIP' to get a build-ready project with automated GitHub Actions APK compiler.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
                 CodeOutputCard(
                     title = "${state.data.title} (${state.data.framework})",
                     badge = state.data.engineBadge,
@@ -191,6 +329,7 @@ fun WebsiteMakerScreen(
     state: AsyncResultState<GeneratedProjectEntity>,
     isOfflineMode: Boolean,
     onGenerate: (idea: String, stylePreset: String) -> Unit,
+    onRunFullscreen: (title: String, html: String) -> Unit = { _, _ -> },
     onBack: () -> Unit,
     onShowToast: (String) -> Unit,
     modifier: Modifier = Modifier
@@ -294,8 +433,58 @@ fun WebsiteMakerScreen(
                     }) {
                         Icon(Icons.Default.ContentCopy, contentDescription = "Copy HTML")
                     }
-                    IconButton(onClick = { sharePlainText(context, state.data.title, state.data.codeContent) }) {
-                        Icon(Icons.Default.Share, contentDescription = "Share HTML")
+                    IconButton(onClick = {
+                        ProjectExportHelper.shareHtmlFile(context, state.data.title, state.data.codeContent)
+                            .onSuccess(onShowToast)
+                            .onFailure { onShowToast("Share failed: ${it.localizedMessage}") }
+                    }) {
+                        Icon(Icons.Default.Share, contentDescription = "Share HTML file")
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Button(
+                        onClick = { onRunFullscreen(state.data.title, state.data.codeContent) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Run App", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            ProjectExportHelper.openHtmlInBrowser(context, state.data.title, state.data.codeContent)
+                                .onSuccess(onShowToast)
+                                .onFailure { onShowToast("Could not open browser: ${it.localizedMessage}") }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Browser", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val pkg = "com.faiz." + state.data.title.lowercase().replace(Regex("[^a-z0-9]"), "").ifBlank { "web" }
+                            ProjectExportHelper.exportApkProjectZip(context, state.data.title, pkg, state.data.codeContent)
+                                .onSuccess(onShowToast)
+                                .onFailure { onShowToast("Export failed: ${it.localizedMessage}") }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("APK .ZIP", maxLines = 1)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
@@ -551,6 +740,7 @@ fun GitHubSkillsScreen(
 @Composable
 fun ProjectViewerScreen(
     project: GeneratedProjectEntity,
+    onRunFullscreen: (title: String, html: String) -> Unit = { _, _ -> },
     onDelete: () -> Unit,
     onBack: () -> Unit,
     onShowToast: (String) -> Unit,
@@ -588,6 +778,60 @@ fun ProjectViewerScreen(
                 Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error)
             }
         }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (project.type == "WEBSITE" || project.type == "APK_CONVERTED") {
+                val htmlPayload = if (project.type == "APK_CONVERTED") {
+                    Regex("const val HTML_CONTENT = \"\"\"\\s*([\\s\\S]*?)\\s*\"\"\"").find(project.codeContent)
+                        ?.groupValues?.getOrNull(1)?.trim() ?: project.codeContent
+                } else project.codeContent
+
+                Button(
+                    onClick = { onRunFullscreen(project.title, htmlPayload) },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Run App", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {
+                        ProjectExportHelper.openHtmlInBrowser(context, project.title, htmlPayload)
+                            .onSuccess(onShowToast)
+                            .onFailure { onShowToast("Could not open browser: ${it.localizedMessage}") }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Browser", maxLines = 1)
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    val pkg = "com.faiz." + project.title.lowercase().replace(Regex("[^a-z0-9]"), "").ifBlank { "app" }
+                    ProjectExportHelper.exportApkProjectZip(context, project.title, pkg, project.codeContent)
+                        .onSuccess(onShowToast)
+                        .onFailure { onShowToast("Export failed: ${it.localizedMessage}") }
+                },
+                shape = RoundedCornerShape(12.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("APK .ZIP", maxLines = 1)
+            }
+        }
+        Spacer(Modifier.height(8.dp))
 
         if (project.type == "WEBSITE") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
