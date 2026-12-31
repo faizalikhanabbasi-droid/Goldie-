@@ -55,8 +55,7 @@ jobs:
               fi
               echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
             else
-              echo "::error::Missing app/google-services.json! Without it, Firebase AI (Chat, Image Studio, Agents) will fail on device with 'Default FirebaseApp is not initialized'. Commit app/google-services.json or add a GOOGLE_SERVICES_JSON repository secret."
-              exit 1
+              echo "::warning::Missing app/google-services.json! Building APK without Firebase config (local tools, Google search, and offline App/Website Maker will work, but cloud Gemini AI and Image Studio need GOOGLE_SERVICES_JSON added to GitHub Secrets or app/google-services.json committed)."
             fi
           fi
 

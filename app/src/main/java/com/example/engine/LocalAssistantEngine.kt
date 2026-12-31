@@ -753,9 +753,14 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             val res = connectors.openYouTube(search)
             return LocalCommandOutcome(true, "$userName, ${res.message}", "CONNECTOR", res.actionLabel)
         }
-        if (containsAny(lower, "search ", "google ", "सर्च करो")) {
+        if (containsAny(lower, "search ", "google ", "सर्च करो") || lower == "open google" || lower == "google kholo") {
             if (!isConnOn(ConnectorId.WEB_SEARCH)) return disabledMsg(userName, "Web Search", language)
-            val query = q.replace(Regex("^(search|google|search for|google par)\\s+", RegexOption.IGNORE_CASE), "").trim()
+            val query = q
+                .replace(Regex("(?iu)^(please\\s+)?(open\\s+google\\s*(?:and|aur)?\\s*|google\\s+par\\s+|google\\s+pe\\s+|on\\s+google\\s+)?"), "")
+                .replace(Regex("(?iu)^(search\\s+on\\s+google\\s+for|search\\s+google\\s+for|search\\s+for|search|google)\\s+"), "")
+                .replace(Regex("(?iu)\\s+(on\\s+google|google\\s+par|google\\s+pe|search\\s+karo|सर्च\\s*करो|kholo)$"), "")
+                .replace(Regex("(?iu)^(open\\s+google|google|google\\s+kholo|search)$"), "")
+                .trim(' ', ',', '.', '!', '?')
             val res = connectors.openWebSearch(query)
             return LocalCommandOutcome(true, "$userName, ${res.message}", "CONNECTOR", res.actionLabel)
         }

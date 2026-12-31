@@ -445,8 +445,13 @@ class PhoneConnectorManager(private val context: Context) {
     }
 
     fun openWebSearch(query: String): ConnectorExecutionResult {
-        val url = "https://www.google.com/search?q=${URLEncoder.encode(query.trim().ifBlank { "Goldy" }, "UTF-8")}"
-        return launchIntent(Intent(Intent.ACTION_VIEW, Uri.parse(url)), "Web Search", "Searching the web for '$query'.")
+        val clean = query.trim()
+        return if (clean.isEmpty()) {
+            launchIntent(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")), "Google", "Opening Google.")
+        } else {
+            val url = "https://www.google.com/search?q=${URLEncoder.encode(clean, "UTF-8")}"
+            launchIntent(Intent(Intent.ACTION_VIEW, Uri.parse(url)), "Web Search", "Searching Google for '$clean'.")
+        }
     }
 
     fun getLaunchableApps(): List<LaunchableApp> {
