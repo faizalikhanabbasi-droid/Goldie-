@@ -11,6 +11,7 @@ import com.example.data.DeepResearchResult
 import com.example.data.VoiceTone
 import com.example.data.local.SkillEntity
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.ImagePart
@@ -150,11 +151,27 @@ class GeminiAiService(private val context: Context) {
         return false
     }
 
+    fun isFirebaseReady(): Boolean {
+        return try {
+            if (FirebaseApp.getApps(context).isNotEmpty()) true
+            else FirebaseApp.initializeApp(context) != null
+        } catch (e: Exception) {
+            Log.e(TAG, "Firebase initialization check failed", e)
+            false
+        }
+    }
+
+    private fun missingFirebaseError(): IllegalStateException = IllegalStateException(
+        "Firebase AI is not configured in this APK build (missing app/google-services.json). " +
+            "Commit app/google-services.json or set the GOOGLE_SERVICES_JSON GitHub secret, then rebuild."
+    )
+
     private suspend fun <T> runWithFallback(
         primary: GenerativeModel,
         fallback: GenerativeModel,
         block: suspend (GenerativeModel) -> T
     ): T {
+        if (!isFirebaseReady()) throw missingFirebaseError()
         try {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
         } catch (e: TimeoutCancellationException) {
@@ -178,6 +195,7 @@ class GeminiAiService(private val context: Context) {
         attachedBitmap: Bitmap? = null,
         onPartial: ((String) -> Unit)? = null
     ): Result<String> {
+        if (!isFirebaseReady()) return Result.failure(missingFirebaseError())
         val langInstruction = when (language) {
             AssistantLanguage.ENGLISH -> "Reply in clear, natural conversational English."
             AssistantLanguage.HINDI -> "Reply in natural conversational Hindi using Devanagari script (हिन्दी)."
@@ -258,6 +276,7 @@ class GeminiAiService(private val context: Context) {
                 append("Enhance lighting, color palette, mood, and painterly stylization.")
             }
         }
+        if (!isFirebaseReady()) return Result.failure(missingFirebaseError())
         return try {
             val response = withTimeout(60_000L) {
                 if (inputBitmap != null) {
@@ -482,6 +501,7 @@ class GeminiAiService(private val context: Context) {
     }
 
     suspend fun generateAiImage(prompt: String): Result<Bitmap> {
+        if (!isFirebaseReady()) return Result.failure(missingFirebaseError())
         return try {
             val response = withTimeout(60_000L) {
                 imageRemixModel.generateContent(prompt)

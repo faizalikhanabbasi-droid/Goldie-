@@ -42,6 +42,24 @@ jobs:
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           fi
 
+      - name: Verify Firebase google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON_SECRET" ]; then
+              if echo "$GOOGLE_SERVICES_JSON_SECRET" | grep -q "project_info"; then
+                printf '%s' "$GOOGLE_SERVICES_JSON_SECRET" > app/google-services.json
+              else
+                printf '%s' "$GOOGLE_SERVICES_JSON_SECRET" | base64 -d > app/google-services.json
+              fi
+              echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON secret."
+            else
+              echo "::error::Missing app/google-services.json! Without it, Firebase AI (Chat, Image Studio, Agents) will fail on device with 'Default FirebaseApp is not initialized'. Commit app/google-services.json or add a GOOGLE_SERVICES_JSON repository secret."
+              exit 1
+            fi
+          fi
+
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace
 

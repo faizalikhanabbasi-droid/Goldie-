@@ -15,7 +15,8 @@ data class LocalCommandOutcome(
     val reply: String,
     val engineBadge: String = "LOCAL",
     val actionLabel: String? = null,
-    val openSubScreen: String? = null // "APP_MAKER" or "WEBSITE_MAKER" or "GITHUB_SKILLS" or "APP_LAUNCHER"
+    val openSubScreen: String? = null, // "APP_MAKER" or "WEBSITE_MAKER" or "GITHUB_SKILLS" or "APP_LAUNCHER"
+    val autoPrompt: String? = null
 )
 
 /**
@@ -175,33 +176,63 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
         val lower = q.lowercase()
         fun isConnOn(id: ConnectorId) = enabledConnectors[id.key] ?: true
 
-        // 1. Direct App Maker / Website Maker / GitHub skills navigation
-        if (containsAny(lower, "app maker", "build app", "make app", "create app", "app banao", "ऐप बनाओ")) {
+        // 1. Direct App Maker / Website Maker / GitHub skills navigation (auto-generates when an idea is given)
+        if (containsAny(lower, "app maker", "build app", "make app", "create app", "generate app", "build an app", "make an app", "create an app", "app banao", "ऐप बनाओ")) {
+            val extractedIdea = q
+                .replace(Regex("(?iu).*(?:build|make|create|generate)\\s+(?:me\\s+)?(?:an?\\s+)?app\\s*(?:for|about|called|named|to)?\\s*"), "")
+                .replace(Regex("(?iu)\\s*app\\s+banao.*$"), "")
+                .trim(' ', ',', '.', '!', '?')
+                .takeIf { it.length >= 4 && !it.equals("maker", true) && !it.equals("studio", true) }
             return LocalCommandOutcome(
                 handled = true,
-                reply = localized(
-                    language,
-                    "Sure $userName! Opening App Maker studio so you can generate your app offline or with AI.",
-                    "ज़रूर $userName! मैं App Maker स्टूडियो खोल रहा हूँ।",
-                    "Bilkul $userName! Main App Maker studio khol raha hoon."
-                ),
+                reply = if (extractedIdea != null) {
+                    localized(
+                        language,
+                        "On it $userName! Building an app for '$extractedIdea' right now.",
+                        "जी $userName! '$extractedIdea' के लिए ऐप बना रही हूँ।",
+                        "Abhi bana rahi hoon $userName! '$extractedIdea' app generate kar rahi hoon."
+                    )
+                } else {
+                    localized(
+                        language,
+                        "Sure $userName! Opening App Maker studio so you can generate your app offline or with AI.",
+                        "ज़रूर $userName! मैं App Maker स्टूडियो खोल रही हूँ।",
+                        "Bilkul $userName! Main App Maker studio khol rahi hoon."
+                    )
+                },
                 engineBadge = "SKILL",
                 actionLabel = "App Maker",
-                openSubScreen = "APP_MAKER"
+                openSubScreen = "APP_MAKER",
+                autoPrompt = extractedIdea
             )
         }
-        if (containsAny(lower, "website maker", "build website", "make website", "create website", "website banao", "वेबसाइट बनाओ", "web page")) {
+        if (containsAny(lower, "website maker", "build website", "make website", "create website", "generate website", "build a website", "make a website", "create a website", "generate a website", "make a site", "create a site", "build a site", "generate site", "website banao", "site banao", "वेबसाइट बनाओ", "web page")) {
+            val extractedIdea = q
+                .replace(Regex("(?iu).*(?:build|make|create|generate)\\s+(?:me\\s+)?(?:a\\s+)?(?:web\\s*site|site|web\\s*page)\\s*(?:for|about|called|named|of|like)?\\s*"), "")
+                .replace(Regex("(?iu)\\s*(?:website|site)\\s+banao.*$"), "")
+                .trim(' ', ',', '.', '!', '?')
+                .takeIf { it.length >= 4 && !it.equals("maker", true) && !it.equals("studio", true) }
             return LocalCommandOutcome(
                 handled = true,
-                reply = localized(
-                    language,
-                    "Opening Website Maker for you, $userName. You can preview the site live right here!",
-                    "जी $userName, Website Maker खोल रहा हूँ — आप लाइव प्रीव्यू देख सकते हैं।",
-                    "Done $userName! Website Maker khol raha hoon, live preview bhi milega."
-                ),
+                reply = if (extractedIdea != null) {
+                    localized(
+                        language,
+                        "On it $userName! Generating a live website for '$extractedIdea' right now.",
+                        "जी $userName! '$extractedIdea' की वेबसाइट अभी बना रही हूँ।",
+                        "Abhi ready kar rahi hoon $userName! '$extractedIdea' ki live website bana rahi hoon."
+                    )
+                } else {
+                    localized(
+                        language,
+                        "Opening Website Maker for you, $userName. Tell me what site to build or preview one right here!",
+                        "जी $userName, Website Maker खोल रही हूँ — आप लाइव प्रीव्यू देख सकते हैं।",
+                        "Done $userName! Website Maker khol rahi hoon, live preview bhi milega."
+                    )
+                },
                 engineBadge = "SKILL",
                 actionLabel = "Website Maker",
-                openSubScreen = "WEBSITE_MAKER"
+                openSubScreen = "WEBSITE_MAKER",
+                autoPrompt = extractedIdea
             )
         }
         if (containsAny(lower, "github skill", "getup skill", "add skill from github", "import skill")) {
@@ -732,16 +763,18 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
         // 11. Open installed app ("open calculator", "open chrome", etc.)
         if (lower.startsWith("open ") || lower.startsWith("launch ") || lower.endsWith(" kholo")) {
             if (!isConnOn(ConnectorId.APP_LAUNCHER)) return disabledMsg(userName, "App Launcher", language)
-            val appName = q
-                .removePrefix("open ").removePrefix("Open ")
-                .removePrefix("launch ").removePrefix("Launch ")
-                .removeSuffix(" kholo").removeSuffix(" Kholo")
+            val rawAppName = q
+                .replace(Regex("(?iu)^(open|launch)\\s+"), "")
+                .replace(Regex("(?iu)\\s+kholo$"), "")
+                .replace(Regex("(?iu)^(my|the|a|an|mera|meri|mere)\\s+"), "")
                 .trim()
-            if (appName.equals("apps", true) || appName.equals("app drawer", true)) {
+            val isCompoundMessage = containsAny(rawAppName.lowercase(), " and message", " and send", " aur message", " message ")
+            val fillerOnly = rawAppName.lowercase() in setOf("", "my", "the", "a", "an", "app", "mera", "meri", "mere")
+            if (rawAppName.equals("apps", true) || rawAppName.equals("app drawer", true)) {
                 return LocalCommandOutcome(true, "$userName, opening your App Launcher.", "CONNECTOR", "Apps", "APP_LAUNCHER")
             }
-            if (appName.isNotBlank()) {
-                val res = connectors.launchAppByName(appName)
+            if (!fillerOnly && !isCompoundMessage && rawAppName.length >= 3) {
+                val res = connectors.launchAppByName(rawAppName)
                 if (res.success) {
                     return LocalCommandOutcome(true, "$userName, ${res.message}", "CONNECTOR", res.actionLabel)
                 }

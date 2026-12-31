@@ -22,51 +22,95 @@ object InternetExplorerService {
     private const val TAG = "InternetExplorerService"
     private const val TIMEOUT_MS = 6500
 
+    private val SEARCH_STOP_WORDS = setOf(
+        "please", "goldy", "hey", "search", "google", "explore", "lookup", "find", "browse",
+        "research", "explain", "briefly", "summarize", "summary", "tell", "me", "about",
+        "latest", "recent", "new", "and", "or", "the", "a", "an", "my", "for", "of", "in",
+        "on", "to", "with", "what", "is", "are", "who", "how", "why", "can", "you", "give",
+        "local", "data", "pack", "internet", "web", "par", "batao", "karo"
+    )
+
+    private fun extractKeywords(rawQuery: String): String {
+        val cleaned = rawQuery
+            .replace(Regex("[^\\p{L}\\p{N}\\s-]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val words = cleaned.split(" ").filter { it.isNotBlank() }
+        val filtered = words.filter { it.lowercase() !in SEARCH_STOP_WORDS && it.length >= 2 }
+        return if (filtered.isNotEmpty()) filtered.joinToString(" ") else cleaned
+    }
+
     suspend fun searchLiveWeb(rawQuery: String, preferHindi: Boolean = false): WebSearchResult? =
         withContext(Dispatchers.IO) {
-            val cleanQuery = rawQuery
-                .replace(Regex("(?iu)^(please\\s+|goldy\\s+)?(search|google|explore|lookup|find|browse|tell me about|who is|what is|what are|internet par|web par)\\s+(the\\s+|internet\\s+for\\s+|web\\s+for\\s+|for\\s+|about\\s+)?"), "")
+            val baseQuery = rawQuery
+                .replace(Regex("(?iu)^(please\\s+|goldy\\s+)?(search|google|explore|lookup|find|browse|research|tell me about|who is|what is|what are|internet par|web par)\\s+(the\\s+|internet\\s+for\\s+|web\\s+for\\s+|for\\s+|about\\s+)?"), "")
                 .replace(Regex("[?!.]+$"), "")
                 .trim()
-            if (cleanQuery.length < 2) return@withContext null
+            val keywordQuery = extractKeywords(rawQuery)
+            val candidates = listOf(keywordQuery, baseQuery)
+                .map { it.trim() }
+                .filter { it.length >= 2 }
+                .distinct()
+            if (candidates.isEmpty()) return@withContext null
 
-            val encoded = URLEncoder.encode(cleanQuery, "UTF-8")
-
-            // 1. DuckDuckGo Instant Answer API (concise factual answers)
-            runCatching {
-                val ddgUrl = "https://api.duckduckgo.com/?q=$encoded&format=json&no_html=1&skip_disambig=1"
-                val jsonText = httpGet(ddgUrl)
-                if (!jsonText.isNullOrBlank()) {
-                    val json = JSONObject(jsonText)
-                    val abstractText = json.optString("AbstractText").trim()
-                    if (abstractText.isNotEmpty()) {
-                        return@withContext WebSearchResult(
-                            title = json.optString("Heading").ifBlank { cleanQuery },
-                            summary = abstractText.take(520),
-                            sourceUrl = json.optString("AbstractURL").takeIf { it.isNotBlank() }
-                        )
-                    }
-                    val answer = json.optString("Answer").trim()
-                    if (answer.isNotEmpty()) {
-                        return@withContext WebSearchResult(
-                            title = cleanQuery,
-                            summary = answer.take(400),
-                            sourceUrl = "https://duckduckgo.com/?q=$encoded"
-                        )
-                    }
-                }
-            }.onFailure { Log.w(TAG, "DDG lookup failed", it) }
-
-            // 2. Wikipedia Summary API (Hindi first if Hindi selected, else English)
-            val wikiHosts = if (preferHindi) listOf("hi.wikipedia.org", "en.wikipedia.org") else listOf("en.wikipedia.org", "hi.wikipedia.org")
-            for (host in wikiHosts) {
+            // 1. DuckDuckGo Instant Answer API (+ RelatedTopics fallback)
+            for (query in candidates) {
+                val encoded = URLEncoder.encode(query, "UTF-8")
                 runCatching {
-                    val searchUrl = "https://$host/w/api.php?action=opensearch&search=$encoded&limit=1&namespace=0&format=json"
-                    val searchJson = httpGet(searchUrl)
-                    if (!searchJson.isNullOrBlank()) {
-                        val arr = org.json.JSONArray(searchJson)
-                        val titles = arr.optJSONArray(1)
-                        val bestTitle = titles?.optString(0)?.takeIf { it.isNotBlank() }
+                    val ddgUrl = "https://api.duckduckgo.com/?q=$encoded&format=json&no_html=1&skip_disambig=1"
+                    val jsonText = httpGet(ddgUrl)
+                    if (!jsonText.isNullOrBlank()) {
+                        val json = JSONObject(jsonText)
+                        val abstractText = json.optString("AbstractText").trim()
+                        if (abstractText.isNotEmpty()) {
+                            return@withContext WebSearchResult(
+                                title = json.optString("Heading").ifBlank { query },
+                                summary = abstractText.take(520),
+                                sourceUrl = json.optString("AbstractURL").takeIf { it.isNotBlank() }
+                            )
+                        }
+                        val answer = json.optString("Answer").trim()
+                        if (answer.isNotEmpty()) {
+                            return@withContext WebSearchResult(
+                                title = query,
+                                summary = answer.take(400),
+                                sourceUrl = "https://duckduckgo.com/?q=$encoded"
+                            )
+                        }
+                        val topics = json.optJSONArray("RelatedTopics")
+                        if (topics != null) {
+                            for (i in 0 until minOf(topics.length(), 4)) {
+                                val item = topics.optJSONObject(i) ?: continue
+                                val text = item.optString("Text").trim()
+                                if (text.length >= 20) {
+                                    return@withContext WebSearchResult(
+                                        title = query,
+                                        summary = text.take(520),
+                                        sourceUrl = item.optString("FirstURL").takeIf { it.isNotBlank() }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }.onFailure { Log.w(TAG, "DDG lookup failed for '$query'", it) }
+            }
+
+            // 2. Wikipedia full-text search & summary API (Hindi first if Hindi selected)
+            val wikiHosts = if (preferHindi) listOf("hi.wikipedia.org", "en.wikipedia.org") else listOf("en.wikipedia.org", "hi.wikipedia.org")
+            for (query in candidates) {
+                val encoded = URLEncoder.encode(query, "UTF-8")
+                for (host in wikiHosts) {
+                    runCatching {
+                        val searchUrl = "https://$host/w/api.php?action=query&list=search&srsearch=$encoded&srlimit=1&format=json"
+                        val searchJson = httpGet(searchUrl)
+                        val bestTitle = if (!searchJson.isNullOrBlank()) {
+                            JSONObject(searchJson)
+                                .optJSONObject("query")
+                                ?.optJSONArray("search")
+                                ?.optJSONObject(0)
+                                ?.optString("title")
+                                ?.takeIf { it.isNotBlank() }
+                        } else null
                         if (bestTitle != null) {
                             val titleSlug = URLEncoder.encode(bestTitle.replace(' ', '_'), "UTF-8")
                             val summaryUrl = "https://$host/api/rest_v1/page/summary/$titleSlug"
@@ -86,8 +130,8 @@ object InternetExplorerService {
                                 }
                             }
                         }
-                    }
-                }.onFailure { Log.w(TAG, "Wikipedia lookup failed on $host", it) }
+                    }.onFailure { Log.w(TAG, "Wikipedia lookup failed on $host for '$query'", it) }
+                }
             }
 
             null

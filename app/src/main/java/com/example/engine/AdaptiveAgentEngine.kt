@@ -271,7 +271,14 @@ class AdaptiveAgentEngine(
         val steps = mutableListOf<AgentStep>()
         val scoreByTool = toolScores.associateBy { it.toolName }
 
-        if (hasDataPack && lower.containsAny("data", "file", "pack", "note", "document", "search", "find")) {
+        val asksLocalPackOnly = lower.containsAny("local data pack", "data pack", "my local data", "my notes", "my document")
+        if (asksLocalPackOnly) {
+            steps += AgentStep(
+                tool = AgentTool.DATA_PACK_SEARCH,
+                parameter = goal,
+                rationale = if (hasDataPack) "Check connected local knowledge pack" else "Verify whether a local data pack is connected"
+            )
+        } else if (hasDataPack && lower.containsAny("data", "file", "pack", "note", "document", "search", "find")) {
             steps += AgentStep(
                 tool = AgentTool.DATA_PACK_SEARCH,
                 parameter = goal,
@@ -314,7 +321,7 @@ class AdaptiveAgentEngine(
         if (lower.containsAny("youtube", "video", "song", "music")) {
             steps += AgentStep(tool = AgentTool.OPEN_YOUTUBE, parameter = goal, rationale = "Open YouTube for requested media")
         }
-        if (lower.containsAny("research", "news", "latest", "who is", "what is", "explain", "search", "find")) {
+        if (!asksLocalPackOnly && lower.containsAny("research", "news", "latest", "who is", "what is", "explain", "search", "find")) {
             steps += AgentStep(
                 tool = AgentTool.WEB_SEARCH,
                 parameter = goal,
@@ -349,6 +356,8 @@ class AdaptiveAgentEngine(
                 val matches = dataPackManager.searchKnowledge(step.parameter, maxMatches = 3)
                 if (matches.isNotEmpty()) {
                     true to matches.joinToString(" | ")
+                } else if (dataPackManager.cachedSourceLabel().isNullOrBlank()) {
+                    false to "No local data pack is connected yet. Attach a .txt/.md/.json/.csv file in Settings → Data Files."
                 } else {
                     false to "No matching excerpts in connected local data pack."
                 }

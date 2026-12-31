@@ -557,8 +557,14 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                         _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
                     }
                     when (localOutcome.openSubScreen) {
-                        "APP_MAKER" -> openSubScreen(SubScreen.AppMaker)
-                        "WEBSITE_MAKER" -> openSubScreen(SubScreen.WebsiteMaker)
+                        "APP_MAKER" -> {
+                            openSubScreen(SubScreen.AppMaker)
+                            localOutcome.autoPrompt?.let { idea -> generateApp(idea, "Android Kotlin") }
+                        }
+                        "WEBSITE_MAKER" -> {
+                            openSubScreen(SubScreen.WebsiteMaker)
+                            localOutcome.autoPrompt?.let { idea -> generateWebsite(idea, "Modern Dark") }
+                        }
                         "CODING_ASSISTANT" -> openSubScreen(SubScreen.CodingAssistant)
                         "CALCULATOR_STUDIO" -> openSubScreen(SubScreen.CalculatorStudio)
                         "DEEP_RESEARCH_STUDIO" -> openSubScreen(SubScreen.DeepResearchStudio)
@@ -687,6 +693,24 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     if (cfg.autoSpeakEnabled) {
                         speakWithTone(webReply, messageId = savedId)
+                    } else {
+                        _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+                    }
+                    return@launch
+                }
+
+                // Surface missing Firebase configuration honestly instead of pretending it's a generic offline reply
+                if (!geminiService.isFirebaseReady()) {
+                    val configMsg = "${cfg.userName}, Firebase AI isn't initialized in this APK build because app/google-services.json wasn't bundled when it was compiled. Rebuild with app/google-services.json (or GOOGLE_SERVICES_JSON GitHub secret) to enable live AI chat, Image Studio, and AI Agents. Local phone controls and offline App/Website Maker still work right now!"
+                    val savedId = repository.addMessage(
+                        role = "goldy",
+                        text = configMsg,
+                        languageCode = cfg.language.code,
+                        engineBadge = "CONFIG",
+                        connectorAction = "Firebase Missing"
+                    )
+                    if (cfg.autoSpeakEnabled) {
+                        speakWithTone("${cfg.userName}, Firebase config is missing in this APK build. Rebuild with google-services.json to turn on cloud AI.", messageId = savedId)
                     } else {
                         _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
                     }

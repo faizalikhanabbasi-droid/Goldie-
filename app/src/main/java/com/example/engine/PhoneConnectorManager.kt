@@ -469,10 +469,29 @@ class PhoneConnectorManager(private val context: Context) {
     }
 
     fun launchAppByName(name: String): ConnectorExecutionResult {
-        val target = name.trim().lowercase()
-        val match = getLaunchableApps().firstOrNull { app ->
-            app.label.lowercase() == target || app.label.lowercase().contains(target)
-        } ?: return ConnectorExecutionResult(false, "Couldn't find an installed app matching '$name'.", "Launch App")
+        val stopWords = setOf("my", "the", "a", "an", "app", "this", "that", "it", "mera", "meri", "mere", "open", "launch", "please")
+        val cleaned = name.trim().lowercase()
+            .replace(Regex("^(my|the|a|an|mera|meri|mere)\\s+"), "")
+            .replace(Regex("\\s+(app|please)$"), "")
+            .trim()
+        if (cleaned.isEmpty() || cleaned in stopWords) {
+            return ConnectorExecutionResult(false, "Please say the full app name to open.", "Launch App")
+        }
+        val apps = getLaunchableApps()
+        val exact = apps.firstOrNull { it.label.equals(cleaned, ignoreCase = true) }
+        val startsWith = if (exact == null && cleaned.length >= 3) {
+            apps.firstOrNull { it.label.lowercase().startsWith(cleaned) }
+        } else null
+        val wordBoundary = if (exact == null && startsWith == null && cleaned.length >= 3) {
+            val regex = Regex("\\b${Regex.escape(cleaned)}\\b", RegexOption.IGNORE_CASE)
+            apps.firstOrNull { regex.containsMatchIn(it.label) }
+        } else null
+        val contains = if (exact == null && startsWith == null && wordBoundary == null && cleaned.length >= 4) {
+            apps.firstOrNull { it.label.lowercase().contains(cleaned) }
+        } else null
+
+        val match = exact ?: startsWith ?: wordBoundary ?: contains
+            ?: return ConnectorExecutionResult(false, "Couldn't find an installed app matching '$cleaned'.", "Launch App")
         return launchAppPackage(match.packageName, match.label)
     }
 
