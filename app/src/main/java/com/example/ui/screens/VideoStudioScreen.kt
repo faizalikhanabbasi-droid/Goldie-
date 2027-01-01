@@ -136,11 +136,9 @@ fun VideoStudioScreen(
             TextButton(onClick = onBack) {
                 Text("← Back")
             }
-            Spacer(Modifier.fillMaxWidth().height(4.dp))
             Text("Video Studio")
-            Spacer(Modifier.fillMaxWidth().height(4.dp))
-            Text("Real edit • trim • speed • grade")
         }
+        Text("Real edit • trim • speed • grade")
 
         Spacer(Modifier.height(12.dp))
 

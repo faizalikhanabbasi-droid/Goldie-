@@ -47,8 +47,20 @@ object UltraPackManager {
         }
     }
 
+    /**
+     * Returns the folder that actually contains pack.json. Accepts both layouts:
+     *  - pack.json at the root of the extracted pack folder, or
+     *  - a single wrapping folder (e.g. Goldy-UltraPack/pack.json).
+     */
+    fun resolvePackRoot(root: File): File {
+        if (File(root, "pack.json").exists()) return root
+        val children = root.listFiles()?.filter { it.isDirectory } ?: return root
+        val withManifest = children.firstOrNull { File(it, "pack.json").exists() }
+        return withManifest ?: root
+    }
+
     fun info(context: Context): UltraPackInfo {
-        val dir = packDir(context)
+        val dir = resolvePackRoot(packDir(context))
         val manifestFile = File(dir, "pack.json")
         if (!manifestFile.exists()) {
             return UltraPackInfo(false, null, null, 0, 0, 0, 0, 0, false)
@@ -66,7 +78,10 @@ object UltraPackManager {
 
     private fun safeTarget(root: File, name: String): File? {
         if (name.startsWith("/") || name.contains("\\")) return null
-        val parts = name.split("/")
+        // Directory entries commonly end with "/" — drop that trailing empty segment.
+        val normalized = name.trimEnd('/')
+        if (normalized.isEmpty()) return null
+        val parts = normalized.split("/")
         if (parts.any { it == ".." || it.isEmpty() }) return null
         return File(root, parts.joinToString("/"))
     }
@@ -90,12 +105,29 @@ object UltraPackManager {
 
     fun installFromFile(context: Context, zipFile: File): Result<UltraPackInfo> {
         return try {
-            val dir = packDir(context)
-            dir.mkdirs()
-            extractZip(zipFile, dir)
-            val manifest = File(dir, "pack.json")
-            if (!manifest.exists()) {
+            val target = packDir(context)
+            val staging = File(context.filesDir, "ultra_pack_staging")
+            if (staging.exists()) staging.deleteRecursively()
+            staging.mkdirs()
+            extractZip(zipFile, staging)
+            val root = resolvePackRoot(staging)
+            if (!File(root, "pack.json").exists()) {
+                staging.deleteRecursively()
                 return Result.failure(IllegalStateException("pack.json missing in Ultra Pack zip."))
+            }
+            // Clean replace so old files never linger after an update.
+            if (target.exists()) target.deleteRecursively()
+            if (root == staging) {
+                if (!staging.renameTo(target)) {
+                    // Fallback for filesystems where rename across dirs fails.
+                    staging.copyRecursively(target, overwrite = true)
+                    staging.deleteRecursively()
+                }
+            } else {
+                if (!root.renameTo(target)) {
+                    root.copyRecursively(target, overwrite = true)
+                }
+                staging.deleteRecursively()
             }
             Result.success(info(context))
         } catch (e: Exception) {
