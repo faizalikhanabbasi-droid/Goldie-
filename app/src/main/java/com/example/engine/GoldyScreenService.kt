@@ -8,6 +8,8 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -289,15 +291,15 @@ class GoldyScreenService : AccessibilityService() {
         return dispatchGesture(gesture, null, null)
     }
 
-    fun swipeDirection(direction: String): Boolean {
+    fun swipeDirection(direction: String, durationMs: Long = 320L): Boolean {
         val metrics = resources.displayMetrics
         val cx = metrics.widthPixels / 2f
         val cy = metrics.heightPixels / 2f
         val (sx, sy, ex, ey) = when (direction.trim().lowercase()) {
-            "up", "scroll_down" -> listOf(cx, metrics.heightPixels * 0.72f, cx, metrics.heightPixels * 0.28f)
-            "down", "scroll_up" -> listOf(cx, metrics.heightPixels * 0.28f, cx, metrics.heightPixels * 0.72f)
-            "left" -> listOf(metrics.widthPixels * 0.82f, cy, metrics.widthPixels * 0.18f, cy)
-            "right" -> listOf(metrics.widthPixels * 0.18f, cy, metrics.widthPixels * 0.82f, cy)
+            "up", "scroll_down" -> listOf(cx, metrics.heightPixels * 0.78f, cx, metrics.heightPixels * 0.22f)
+            "down", "scroll_up" -> listOf(cx, metrics.heightPixels * 0.22f, cx, metrics.heightPixels * 0.78f)
+            "left" -> listOf(metrics.widthPixels * 0.85f, cy, metrics.widthPixels * 0.15f, cy)
+            "right" -> listOf(metrics.widthPixels * 0.15f, cy, metrics.widthPixels * 0.85f, cy)
             else -> return false
         }
         val path = Path().apply {
@@ -305,9 +307,27 @@ class GoldyScreenService : AccessibilityService() {
             lineTo(ex, ey)
         }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 280))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
             .build()
         return dispatchGesture(gesture, null, null)
+    }
+
+    private fun scrollAccessibleNode(scrollDown: Boolean): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val action = if (scrollDown) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        } else {
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        }
+        fun find(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null) return false
+            if (node.isScrollable && node.performAction(action)) return true
+            for (i in 0 until node.childCount) {
+                if (find(node.getChild(i))) return true
+            }
+            return false
+        }
+        return runCatching { find(root) }.getOrDefault(false)
     }
 
     fun typeIntoFocusedField(text: String): Boolean {
@@ -335,8 +355,23 @@ class GoldyScreenService : AccessibilityService() {
         return null
     }
 
-    fun performScroll(scrollDown: Boolean): Boolean =
-        swipeDirection(if (scrollDown) "up" else "down")
+    /** Real multi-swipe scrolling with Accessibility node-scroll fallback for any app. */
+    fun performScroll(scrollDown: Boolean, times: Int = 3): Boolean {
+        val count = times.coerceIn(1, 6)
+        val nodeScrolled = runCatching { scrollAccessibleNode(scrollDown) }.getOrDefault(false)
+        val direction = if (scrollDown) "up" else "down"
+        var first = false
+        for (i in 0 until count) {
+            if (i == 0) {
+                first = swipeDirection(direction)
+            } else {
+                Handler(Looper.getMainLooper()).postDelayed({
+                    runCatching { swipeDirection(direction) }
+                }, i * 260L)
+            }
+        }
+        return nodeScrolled || first
+    }
 
     fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
     fun goHome(): Boolean = performGlobalAction(GLOBAL_ACTION_HOME)

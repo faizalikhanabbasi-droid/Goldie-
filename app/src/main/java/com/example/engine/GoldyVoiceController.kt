@@ -160,7 +160,13 @@ class GoldyVoiceController(
 
     private fun mediaAudioAttributes(): AudioAttributes = AudioAttributes.Builder()
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        .setUsage(AudioAttributes.USAGE_MEDIA)
+        .setUsage(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                AudioAttributes.USAGE_ASSISTANT
+            } else {
+                AudioAttributes.USAGE_MEDIA
+            }
+        )
         .build()
 
     private fun configureAudioRouting() {
@@ -274,8 +280,8 @@ class GoldyVoiceController(
             VoiceTone.FLIRTY -> 0.97f to 0.02f
             VoiceTone.ANGRY -> 1.06f to -0.02f
         }
-        engine.setSpeechRate((speechRate * rateMul).coerceIn(0.80f, 1.25f))
-        engine.setPitch((speechPitch + pitchOffset).coerceIn(0.92f, 1.12f))
+        engine.setSpeechRate((speechRate * rateMul).coerceIn(0.70f, 1.40f))
+        engine.setPitch((speechPitch + pitchOffset).coerceIn(0.80f, 1.30f))
     }
 
     private fun pickBestNaturalFemaleVoice(engine: TextToSpeech, targetLocale: Locale): Voice? {
@@ -310,9 +316,14 @@ class GoldyVoiceController(
                 score -= 120
             }
 
-            // Prefer Google's neural / wavenet studio voices when local
-            if (name.contains("network") || name.contains("neural") || name.contains("wavenet")) {
-                score += if (!voice.isNetworkConnectionRequired) 220 else 40
+            // Prefer Google's neural / wavenet / natural studio voices when local
+            if (name.contains("network") || name.contains("neural") || name.contains("wavenet") ||
+                name.contains("natural") || name.contains("studio") || name.contains("google")
+            ) {
+                score += if (!voice.isNetworkConnectionRequired) 260 else 40
+            }
+            if (name.contains("google us english") || name.contains("google हिन्दी") || name.contains("google indic")) {
+                score += 120
             }
 
             // Strongly prefer known female voice identifiers in Google / Android TTS

@@ -15,7 +15,18 @@ class SettingsRepository(context: Context) {
     private val _settings = MutableStateFlow(load())
     val settings: StateFlow<AssistantSettings> = _settings.asStateFlow()
 
-    private fun load(): AssistantSettings = AssistantSettings(
+    private fun load(): AssistantSettings {
+        // One-time tune for installs created with the older robotic 0.94 / 1.06 defaults
+        val voiceTuned = prefs.getBoolean(KEY_VOICE_TUNED, false)
+        var rate = prefs.getFloat(KEY_SPEECH_RATE, 1.00f).coerceIn(0.6f, 1.6f)
+        var pitch = prefs.getFloat(KEY_SPEECH_PITCH, 1.00f).coerceIn(0.6f, 1.5f)
+        if (!voiceTuned && (kotlin.math.abs(rate - 0.94f) < 0.01f || kotlin.math.abs(pitch - 1.06f) < 0.01f)) {
+            rate = 1.00f
+            pitch = 1.00f
+            prefs.edit().putFloat(KEY_SPEECH_RATE, rate).putFloat(KEY_SPEECH_PITCH, pitch)
+                .putBoolean(KEY_VOICE_TUNED, true).apply()
+        }
+        return AssistantSettings(
         userName = prefs.getString(KEY_USER_NAME, "Faiz")?.takeIf { it.isNotBlank() } ?: "Faiz",
         wakeWord = prefs.getString(KEY_WAKE_WORD, "Hey Goldy")?.takeIf { it.isNotBlank() } ?: "Hey Goldy",
         language = AssistantLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AssistantLanguage.HINGLISH.code)),
@@ -24,8 +35,8 @@ class SettingsRepository(context: Context) {
         useAiFemaleVoice = prefs.getBoolean(KEY_AI_FEMALE_VOICE, true),
         wakeWordEnabled = prefs.getBoolean(KEY_WAKE_ENABLED, false),
         autoSpeakEnabled = prefs.getBoolean(KEY_AUTO_SPEAK, true),
-        speechRate = prefs.getFloat(KEY_SPEECH_RATE, 0.94f).coerceIn(0.6f, 1.6f),
-        speechPitch = prefs.getFloat(KEY_SPEECH_PITCH, 1.06f).coerceIn(0.6f, 1.5f),
+        speechRate = rate,
+        speechPitch = pitch,
         darkTheme = prefs.getBoolean(KEY_DARK_THEME, true),
         floatingOverlayEnabled = prefs.getBoolean(KEY_FLOATING_OVERLAY, false),
         autoAnswerCalls = prefs.getBoolean(KEY_AUTO_ANSWER_CALLS, false),
@@ -35,7 +46,8 @@ class SettingsRepository(context: Context) {
         dataPackMimeType = prefs.getString(KEY_DATA_PACK_MIME, "").orEmpty(),
         localAiEndpoint = prefs.getString(KEY_LOCAL_AI_ENDPOINT, DEFAULT_LOCAL_AI_ENDPOINT)
             ?.takeIf { it.isNotBlank() } ?: DEFAULT_LOCAL_AI_ENDPOINT
-    )
+        )
+    }
 
     fun update(transform: (AssistantSettings) -> AssistantSettings) {
         val next = transform(_settings.value)
@@ -77,6 +89,7 @@ class SettingsRepository(context: Context) {
         const val KEY_ENGINE_MODE = "engine_mode"
         const val KEY_VOICE_TONE = "voice_tone"
         const val KEY_AI_FEMALE_VOICE = "ai_female_voice"
+        const val KEY_VOICE_TUNED = "voice_tuned_v153"
         const val KEY_WAKE_ENABLED = "wake_enabled"
         const val KEY_AUTO_SPEAK = "auto_speak"
         const val KEY_SPEECH_RATE = "speech_rate"

@@ -494,29 +494,48 @@ class PhoneConnectorManager(private val context: Context) {
         }.getOrDefault(emptyList())
     }
 
+    private fun normalizeAppName(raw: String): String = raw.trim().lowercase()
+        .replace(Regex("^(?:my|the|a|an|mera|meri|mere)\\s+"), "")
+        .replace(Regex("\\s+(?:app|please|kholo|khol do|open|launch)$"), "")
+        .replace(Regex("[^a-z0-9\\u0900-\\u097f]+"), " ")
+        .trim()
+
+    /** Finds the best matching installed launchable app across ALL packages on the phone. */
+    fun findLaunchableApp(name: String): LaunchableApp? {
+        val cleaned = normalizeAppName(name)
+        if (cleaned.length < 2 || cleaned in setOf("app", "apps", "drawer", "phone", "please")) return null
+        val apps = getLaunchableApps()
+        if (apps.isEmpty()) return null
+
+        fun score(label: String, pkg: String): Int {
+            val norm = normalizeAppName(label)
+            val normPkg = normalizeAppName(pkg.substringAfterLast('.'))
+            if (norm == cleaned || normPkg == cleaned) return 1000
+            if (norm.startsWith(cleaned) || normPkg.startsWith(cleaned)) return 800 - (norm.length - cleaned.length)
+            val words = norm.split(' ').filter { it.isNotBlank() }
+            if (words.any { it == cleaned }) return 750
+            if (words.any { it.startsWith(cleaned) }) return 650
+            if (norm.contains(cleaned) || normPkg.contains(cleaned)) return 500 - (norm.length - cleaned.length)
+            if (cleaned.length >= 4) {
+                val common = cleaned.toSet().intersect(norm.toSet()).size
+                if (common >= (cleaned.toSet().size * 0.8).toInt()) return 300 + common
+            }
+            return 0
+        }
+
+        return apps.map { app -> score(app.label, app.packageName) to app }
+            .filter { it.first > 0 }
+            .maxByOrNull { it.first }
+            ?.second
+    }
+
     fun launchAppByName(name: String): ConnectorExecutionResult {
+        val cleaned = normalizeAppName(name)
         val stopWords = setOf("my", "the", "a", "an", "app", "this", "that", "it", "mera", "meri", "mere", "open", "launch", "please")
-        val cleaned = name.trim().lowercase()
-            .replace(Regex("^(my|the|a|an|mera|meri|mere)\\s+"), "")
-            .replace(Regex("\\s+(app|please)$"), "")
-            .trim()
         if (cleaned.isEmpty() || cleaned in stopWords) {
             return ConnectorExecutionResult(false, "Please say the full app name to open.", "Launch App")
         }
-        val apps = getLaunchableApps()
-        val exact = apps.firstOrNull { it.label.equals(cleaned, ignoreCase = true) }
-        val startsWith = if (exact == null && cleaned.length >= 3) {
-            apps.firstOrNull { it.label.lowercase().startsWith(cleaned) }
-        } else null
-        val wordBoundary = if (exact == null && startsWith == null && cleaned.length >= 3) {
-            val regex = Regex("\\b${Regex.escape(cleaned)}\\b", RegexOption.IGNORE_CASE)
-            apps.firstOrNull { regex.containsMatchIn(it.label) }
-        } else null
-        val contains = if (exact == null && startsWith == null && wordBoundary == null && cleaned.length >= 4) {
-            apps.firstOrNull { it.label.lowercase().contains(cleaned) }
-        } else null
-
-        val match = exact ?: startsWith ?: wordBoundary ?: contains
+        val match = findLaunchableApp(cleaned)
             ?: return ConnectorExecutionResult(false, "Couldn't find an installed app matching '$cleaned'.", "Launch App")
         return launchAppPackage(match.packageName, match.label)
     }

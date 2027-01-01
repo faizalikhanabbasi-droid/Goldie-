@@ -176,6 +176,22 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
         val lower = q.lowercase()
         fun isConnOn(id: ConnectorId) = enabledConnectors[id.key] ?: true
 
+        // 0a. Universal installed-app launcher — beats keyword rules so "open <any app>" always works
+        val launchPrefix = Regex("(?iu)^(?:please\\s+)?(?:open|launch)\\s+(.+?)(?:\\s+please)?$")
+            .find(q.trim())
+        val kholoMatch = Regex("(?iu)^(.+?)\\s+kholo$").find(q.trim())
+        val directAppName = launchPrefix?.groupValues?.get(1)?.trim()
+            ?: kholoMatch?.groupValues?.get(1)?.trim()
+        if (!directAppName.isNullOrBlank() && isConnOn(ConnectorId.APP_LAUNCHER)) {
+            val directApp = connectors.findLaunchableApp(directAppName)
+            if (directApp != null) {
+                val res = connectors.launchAppPackage(directApp.packageName, directApp.label)
+                if (res.success) {
+                    return LocalCommandOutcome(true, "$userName, ${res.message}", "CONNECTOR", res.actionLabel)
+                }
+            }
+        }
+
         // 0. Smart 3D Model Studio routing (Hinglish / Hindi / English)
         if (containsAny(
                 lower,
@@ -529,11 +545,11 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             )
         }
         if (containsAny(lower, "scroll down", "neeche scroll", "नीचे स्क्रॉल")) {
-            val ok = GoldyScreenService.instance?.performScroll(scrollDown = true) == true
+            val ok = GoldyScreenService.instance?.performScroll(scrollDown = true, times = 3) == true
             return screenActionOutcome(ok, userName, language, "Scrolling down!", "नीचे स्क्रॉल कर रही हूँ!", "Neeche scroll kar rahi hoon!", "Scroll Down")
         }
         if (containsAny(lower, "scroll up", "upar scroll", "ऊपर स्क्रॉल")) {
-            val ok = GoldyScreenService.instance?.performScroll(scrollDown = false) == true
+            val ok = GoldyScreenService.instance?.performScroll(scrollDown = false, times = 3) == true
             return screenActionOutcome(ok, userName, language, "Scrolling up!", "ऊपर स्क्रॉल कर रही हूँ!", "Upar scroll kar rahi hoon!", "Scroll Up")
         }
         if (containsAny(lower, "go back", "press back", "peeche jao", "वापस जाओ")) {

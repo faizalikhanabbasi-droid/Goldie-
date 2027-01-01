@@ -174,7 +174,13 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             engine.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setUsage(
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            AudioAttributes.USAGE_ASSISTANT
+                        } else {
+                            AudioAttributes.USAGE_MEDIA
+                        }
+                    )
                     .build()
             )
         }
@@ -190,7 +196,12 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         runCatching {
             val offlineVoice = engine.voices
                 ?.filter { !it.isNetworkConnectionRequired && it.locale.language.equals(locale.language, true) }
-                ?.maxByOrNull { it.quality }
+                ?.maxByOrNull { v ->
+                    val n = v.name.lowercase()
+                    v.quality +
+                        (if (n.contains("natural") || n.contains("neural") || n.contains("wavenet")) 300 else 0) +
+                        (if (n.contains("female") || n.contains("-x-enc") || n.contains("-x-ena") || n.contains("-x-hia")) 180 else 0)
+                }
             if (offlineVoice != null) engine.voice = offlineVoice
         }
         engine.setSpeechRate(cfg.speechRate)
@@ -734,12 +745,12 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             return
         }
         if (lower.contains("scroll down") || lower.contains("neeche scroll")) {
-            val ok = svc?.performScroll(scrollDown = true) == true
+            val ok = svc?.performScroll(scrollDown = true, times = 3) == true
             showAndSpeak(if (ok) "Scrolled down." else "Enable Screen Access first.", "Goldy • Screen Control")
             return
         }
         if (lower.contains("scroll up") || lower.contains("upar scroll")) {
-            val ok = svc?.performScroll(scrollDown = false) == true
+            val ok = svc?.performScroll(scrollDown = false, times = 3) == true
             showAndSpeak(if (ok) "Scrolled up." else "Enable Screen Access first.", "Goldy • Screen Control")
             return
         }
