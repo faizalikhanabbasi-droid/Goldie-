@@ -784,6 +784,7 @@ fun GoldyApp(
                                 onDownloadUltraPack = vm::downloadUltraPack,
                                 onAttachUltraPack = vm::attachUltraPack,
                                 onRefreshUltraPack = vm::refreshUltraPack,
+                                onExportUltraPack = vm::exportUltraPack,
                                 onConnectDataPack = vm::connectDataPack,
                                 onReverifyDataPack = vm::reverifyDataPack,
                                 onDisconnectDataPack = vm::disconnectDataPack,

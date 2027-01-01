@@ -113,6 +113,7 @@ fun SettingsScreen(
     onDownloadUltraPack: () -> Unit = {},
     onAttachUltraPack: (Uri) -> Unit = {},
     onRefreshUltraPack: () -> Unit = {},
+    onExportUltraPack: () -> Unit = {},
     onConnectDataPack: (Uri) -> Unit = {},
     onReverifyDataPack: () -> Unit = {},
     onDisconnectDataPack: () -> Unit = {},
@@ -377,6 +378,14 @@ fun SettingsScreen(
                         IconButton(onClick = onRefreshUltraPack) {
                             Icon(Icons.Default.Refresh, contentDescription = "Refresh Ultra Pack info")
                         }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onExportUltraPack,
+                        enabled = info?.installed == true,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(if (info?.installed == true) "Export installed pack as .zip" else "Export (attach a pack first)")
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(

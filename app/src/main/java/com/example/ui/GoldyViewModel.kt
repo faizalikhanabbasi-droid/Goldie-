@@ -1065,6 +1065,25 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun exportUltraPack() {
+        viewModelScope.launch {
+            val file = withContext(Dispatchers.IO) { UltraPackManager.exportInstalledPack(context) }
+            if (file == null) {
+                showToast("No Ultra Pack installed — download or attach one first.")
+                return@launch
+            }
+            runCatching {
+                val intent = ProjectExportHelper.shareZip(context, file)
+                context.startActivity(
+                    Intent.createChooser(intent, "Export Ultra Pack (.zip)")
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }.onFailure { e ->
+                showToast("Ultra Pack export failed: ${e.message}")
+            }
+        }
+    }
+
     fun analyzeVideoInspiration(uri: Uri, cb: (Result<String>) -> Unit) {
         viewModelScope.launch {
             val frame = withContext(Dispatchers.IO) { VideoStudioEngine.extractFrame(context, uri, 1000) }

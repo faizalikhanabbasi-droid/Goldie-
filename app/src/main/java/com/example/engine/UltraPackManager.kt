@@ -175,7 +175,12 @@ object UltraPackManager {
     fun exportInstalledPack(context: Context): File? {
         val info = info(context)
         val dir = info.path ?: return null
-        val out = File(context.cacheDir, "Goldy-UltraPack-export.zip")
+        if (!File(dir, "pack.json").exists()) return null
+        // cacheDir/exports is the FileProvider-shared location (see res/xml/file_paths.xml).
+        val exports = File(context.cacheDir, "exports").apply { mkdirs() }
+        val version = info.version ?: PACK_VERSION
+        val out = File(exports, "Goldy-UltraPack-v$version.zip")
+        if (out.exists()) out.delete()
         ZipOutputStream(FileOutputStream(out)).use { zip ->
             dir.walkTopDown().filter { it.isFile }.forEach { f ->
                 val rel = dir.toPath().relativize(f.toPath()).toString()
