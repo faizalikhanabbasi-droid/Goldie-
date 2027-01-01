@@ -45,7 +45,8 @@ class SettingsRepository(context: Context) {
         dataPackSizeBytes = prefs.getLong(KEY_DATA_PACK_SIZE, 0L).coerceAtLeast(0L),
         dataPackMimeType = prefs.getString(KEY_DATA_PACK_MIME, "").orEmpty(),
         localAiEndpoint = prefs.getString(KEY_LOCAL_AI_ENDPOINT, DEFAULT_LOCAL_AI_ENDPOINT)
-            ?.takeIf { it.isNotBlank() } ?: DEFAULT_LOCAL_AI_ENDPOINT
+            ?.takeIf { it.isNotBlank() } ?: DEFAULT_LOCAL_AI_ENDPOINT,
+        geminiApiKey = prefs.getString(KEY_GEMINI_API_KEY, "").orEmpty().trim()
         )
     }
 
@@ -77,6 +78,7 @@ class SettingsRepository(context: Context) {
             .putLong(KEY_DATA_PACK_SIZE, clean.dataPackSizeBytes)
             .putString(KEY_DATA_PACK_MIME, clean.dataPackMimeType)
             .putString(KEY_LOCAL_AI_ENDPOINT, clean.localAiEndpoint.trim().ifBlank { DEFAULT_LOCAL_AI_ENDPOINT })
+            .putString(KEY_GEMINI_API_KEY, clean.geminiApiKey.trim())
             .apply()
         _settings.value = clean
     }
@@ -102,5 +104,6 @@ class SettingsRepository(context: Context) {
         const val KEY_DATA_PACK_SIZE = "data_pack_size"
         const val KEY_DATA_PACK_MIME = "data_pack_mime"
         const val KEY_LOCAL_AI_ENDPOINT = "local_ai_endpoint"
+        const val KEY_GEMINI_API_KEY = "gemini_api_key"
     }
 }

@@ -36,11 +36,14 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.outlined.OfflineBolt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -58,6 +61,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.data.AssistantLanguage
 import com.example.data.AssistantSettings
@@ -81,6 +86,8 @@ fun SettingsScreen(
     onSelectLanguage: (AssistantLanguage) -> Unit,
     onSelectEngineMode: (EngineMode) -> Unit,
     onUpdateLocalAiEndpoint: (String) -> Unit = {},
+    onUpdateGeminiApiKey: (String) -> Unit = {},
+    onTestGeminiApiKey: () -> Unit = {},
     onSelectVoiceTone: (VoiceTone) -> Unit = {},
     onToggleAiFemaleVoice: (Boolean) -> Unit = {},
     onToggleWakeWord: (Boolean) -> Unit,
@@ -108,6 +115,7 @@ fun SettingsScreen(
 ) {
     var nameDraft by remember(settings.userName) { mutableStateOf(settings.userName) }
     var wakeDraft by remember(settings.wakeWord) { mutableStateOf(settings.wakeWord) }
+    var keyVisible by remember { mutableStateOf(false) }
     val dataPackPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
@@ -256,6 +264,62 @@ fun SettingsScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // Gemini Cloud AI — direct API key (works without Firebase / google-services.json)
+            item(key = "gemini_cloud") {
+                SettingsSectionCard(title = "Gemini Cloud AI (API Key)", icon = Icons.Default.VpnKey) {
+                    Text(
+                        text = "Paste a free Google AI Studio API key to enable real Gemini chat, natural expressive female voice, Image Studio, and AI agents. Stored only on this phone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = settings.geminiApiKey,
+                        onValueChange = onUpdateGeminiApiKey,
+                        label = { Text("Gemini API key") },
+                        placeholder = { Text("AIza...") },
+                        singleLine = true,
+                        visualTransformation = if (keyVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { keyVisible = !keyVisible }) {
+                                Icon(
+                                    imageVector = if (keyVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (keyVisible) "Hide key" else "Show key"
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("gemini_api_key")
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (settings.geminiApiKey.isBlank()) "Not connected"
+                            else "Key saved on device",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (settings.geminiApiKey.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else EmeraldReady,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = onTestGeminiApiKey,
+                            enabled = settings.geminiApiKey.isNotBlank()
+                        ) {
+                            Text("Test key")
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Get a free key at aistudio.google.com/apikey — no credit card needed. Cloud features activate instantly after saving.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 

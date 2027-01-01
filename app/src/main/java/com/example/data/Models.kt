@@ -174,8 +174,8 @@ data class AssistantSettings(
     val useAiFemaleVoice: Boolean = true,
     val wakeWordEnabled: Boolean = false,
     val autoSpeakEnabled: Boolean = true,
-    val speechRate: Float = 0.94f,
-    val speechPitch: Float = 1.06f,
+    val speechRate: Float = 1.00f,
+    val speechPitch: Float = 1.00f,
     val darkTheme: Boolean = true,
     val floatingOverlayEnabled: Boolean = false,
     val autoAnswerCalls: Boolean = false,
@@ -183,7 +183,8 @@ data class AssistantSettings(
     val dataPackName: String = "",
     val dataPackSizeBytes: Long = 0L,
     val dataPackMimeType: String = "",
-    val localAiEndpoint: String = "http://127.0.0.1:8080"
+    val localAiEndpoint: String = "http://127.0.0.1:8080",
+    val geminiApiKey: String = ""
 )
 
 sealed interface AsyncResultState<out T> {

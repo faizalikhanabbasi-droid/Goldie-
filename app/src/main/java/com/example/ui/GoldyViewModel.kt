@@ -746,7 +746,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
             // Use Live Internet Explorer + Cloud Gemini AI (multimodal if attachment present) in Hybrid mode when online
             val canUseCloud = cfg.engineMode == EngineMode.HYBRID &&
-                geminiService.isFirebaseReady() &&
+                geminiService.isCloudReady() &&
                 geminiService.isNetworkAvailable()
             if (canUseCloud) {
                 _streamingReply.value = ""
@@ -858,18 +858,18 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
-                // Surface missing Firebase configuration honestly instead of pretending it's a generic offline reply
-                if (!geminiService.isFirebaseReady()) {
-                    val configMsg = "${cfg.userName}, Firebase AI isn't initialized in this APK build because app/google-services.json wasn't bundled when it was compiled. Rebuild with app/google-services.json (or GOOGLE_SERVICES_JSON GitHub secret) to enable live AI chat, Image Studio, and AI Agents. Local phone controls and offline App/Website Maker still work right now!"
+                // Surface missing cloud configuration honestly instead of pretending it's a generic offline reply
+                if (!geminiService.isCloudReady()) {
+                    val configMsg = "${cfg.userName}, Cloud Gemini isn't connected yet. Open Settings → Gemini Cloud AI and paste your free AI Studio API key (aistudio.google.com/apikey), then tap Test. That turns on real Gemini chat, expressive voice, Image Studio, and AI Agents — no rebuild needed. Local phone commands still work right now!"
                     val savedId = repository.addMessage(
                         role = "goldy",
                         text = configMsg,
                         languageCode = cfg.language.code,
                         engineBadge = "CONFIG",
-                        connectorAction = "Firebase Missing"
+                        connectorAction = "Gemini Key Needed"
                     )
                     if (cfg.autoSpeakEnabled) {
-                        speakWithTone("${cfg.userName}, Firebase config is missing in this APK build. Rebuild with google-services.json to turn on cloud AI.", messageId = savedId)
+                        speakWithTone("${cfg.userName}, Cloud Gemini needs your API key. Open Settings, Gemini Cloud AI, and paste your free AI Studio key to enable live AI.", messageId = savedId)
                     } else {
                         _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
                     }
@@ -1238,7 +1238,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 cfg.engineMode == EngineMode.HYBRID &&
-                    geminiService.isFirebaseReady() && geminiService.isNetworkAvailable() -> {
+                    geminiService.isCloudReady() && geminiService.isNetworkAvailable() -> {
                     val aiRes = geminiService.generateAppCode(cleanIdea, framework, cfg.userName)
                     if (aiRes.isSuccess) {
                         engine = "GEMINI"
@@ -1296,7 +1296,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
                 cfg.engineMode == EngineMode.HYBRID &&
-                    geminiService.isFirebaseReady() && geminiService.isNetworkAvailable() -> {
+                    geminiService.isCloudReady() && geminiService.isNetworkAvailable() -> {
                     val aiRes = geminiService.generateWebsiteHtml(cleanIdea, stylePreset, cfg.userName)
                     if (aiRes.isSuccess) {
                         engine = "GEMINI"
@@ -1503,6 +1503,20 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateLocalAiEndpoint(endpoint: String) {
         settingsRepo.update { it.copy(localAiEndpoint = endpoint) }
+    }
+
+    fun updateGeminiApiKey(key: String) {
+        settingsRepo.update { it.copy(geminiApiKey = key.trim()) }
+    }
+
+    fun testGeminiApiKey() {
+        viewModelScope.launch {
+            val result = geminiService.testApiKey()
+            result.onSuccess { _toastMessage.value = it }
+                .onFailure { err ->
+                    _toastMessage.value = err.localizedMessage ?: "Gemini key check failed."
+                }
+        }
     }
 
     /**
@@ -1875,7 +1889,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             if (cfg.engineMode == EngineMode.HYBRID &&
-                geminiService.isFirebaseReady() && geminiService.isNetworkAvailable()
+                geminiService.isCloudReady() && geminiService.isNetworkAvailable()
             ) {
                 geminiService.conductDeepResearch(cleanTopic, sourceDigest, cfg.userName)
                     .onSuccess { res -> _deepResearchState.value = AsyncResultState.Success(res) }
@@ -2390,7 +2404,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     // Local LLM first; optional cloud screenshot planning only if local server is off
                     val useLocalLlm = localOpenAi.isAvailable(cfg.localAiEndpoint)
                     val useCloud = !useLocalLlm && cfg.engineMode == EngineMode.HYBRID &&
-                        geminiService.isFirebaseReady() && geminiService.isNetworkAvailable()
+                        geminiService.isCloudReady() && geminiService.isNetworkAvailable()
                     val screenshot = if (useCloud) service.captureScreenshotBitmap() else null
 
                     // 2. PLAN (strictly single-step)
@@ -2675,7 +2689,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
                 // 2) Gemini cloud fallback when Firebase is configured and Hybrid mode is on
                 if (!aiSuccess && cfg.engineMode == EngineMode.HYBRID &&
-                    geminiService.isNetworkAvailable() && geminiService.isFirebaseReady()
+                    geminiService.isNetworkAvailable() && geminiService.isCloudReady()
                 ) {
                     val result = geminiService.streamWebsiteHtml(
                         idea = prompt,

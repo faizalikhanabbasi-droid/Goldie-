@@ -723,6 +723,8 @@ fun GoldyApp(
                                 onSelectLanguage = vm::updateLanguage,
                                 onSelectEngineMode = vm::updateEngineMode,
                                 onUpdateLocalAiEndpoint = vm::updateLocalAiEndpoint,
+                                onUpdateGeminiApiKey = vm::updateGeminiApiKey,
+                                onTestGeminiApiKey = vm::testGeminiApiKey,
                                 onSelectVoiceTone = vm::updateVoiceTone,
                                 onToggleAiFemaleVoice = vm::updateUseAiFemaleVoice,
                                 onToggleWakeWord = { wantOn ->

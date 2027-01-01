@@ -54,6 +54,79 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 
 class GeminiAiService(private val context: Context) {
 
+    private val restService = GeminiApiKeyService(context)
+    private val dynamicModels = mutableMapOf<String, GenerativeModel>()
+
+    fun hasApiKey(): Boolean = restService.hasKey()
+    fun isCloudReady(): Boolean = isFirebaseReady() || hasApiKey()
+    suspend fun testApiKey(): Result<String> = restService.testKey()
+    private fun useRest(): Boolean = hasApiKey() && !isFirebaseReady()
+
+    private fun firebaseModel(modelName: String, level: ThinkingLevel, systemText: String, maxTokens: Int): GenerativeModel {
+        val cacheKey = "$modelName|$level|$systemText|$maxTokens"
+        return dynamicModels.getOrPut(cacheKey) { createModel(modelName, level, systemText, maxTokens) }
+    }
+
+    /**
+     * Unified text generation: uses the user's Gemini API key over REST when Firebase
+     * isn't configured in this APK, otherwise uses the existing Firebase AI SDK path.
+     */
+    private suspend fun completeText(
+        systemInstruction: String?,
+        prompt: String,
+        primaryModel: String,
+        primaryLevel: ThinkingLevel = ThinkingLevel.MINIMAL,
+        fallbackModel: String = "gemini-4-hydrogen",
+        fallbackLevel: ThinkingLevel = ThinkingLevel.LOW,
+        maxTokens: Int = 2048,
+        bitmap: Bitmap? = null,
+        onPartial: ((String) -> Unit)? = null,
+        timeoutMs: Long = 14_000L
+    ): Result<String> {
+        if (useRest()) {
+            return restService.generateText(
+                systemInstruction = systemInstruction,
+                prompt = prompt,
+                primaryModel = primaryModel,
+                fallbackModel = fallbackModel,
+                primaryLevel = primaryLevel.name,
+                fallbackLevel = fallbackLevel.name,
+                maxOutputTokens = maxTokens,
+                bitmap = bitmap,
+                onPartial = onPartial,
+                timeoutMs = timeoutMs
+            )
+        }
+        return try {
+            val primary = firebaseModel(primaryModel, primaryLevel, systemInstruction.orEmpty(), maxTokens)
+            val fallback = firebaseModel(fallbackModel, fallbackLevel, systemInstruction.orEmpty(), maxTokens)
+            val text = runWithFallback(primary, fallback) { model ->
+                val sb = StringBuilder()
+                val mediaContent = if (bitmap != null) content {
+                    text(prompt)
+                    image(bitmap)
+                } else null
+                val stream = if (mediaContent != null) model.generateContentStream(mediaContent)
+                else model.generateContentStream(prompt)
+                stream.collect { chunk ->
+                    val delta = chunk.text
+                    if (!delta.isNullOrEmpty()) {
+                        sb.append(delta)
+                        onPartial?.invoke(sb.toString())
+                    }
+                }
+                sb.toString().trim()
+            }
+            if (text.isBlank()) Result.failure(IllegalStateException("Empty AI response."))
+            else Result.success(text)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemini text generation failed", e)
+            Result.failure(e)
+        }
+    }
+
     private fun createModel(modelName: String, level: ThinkingLevel, systemText: String, maxTokens: Int = 2048): GenerativeModel =
         Firebase.ai.generativeModel(
             modelName = modelName,
@@ -78,49 +151,18 @@ class GeminiAiService(private val context: Context) {
     }
 
     private val ttsModels = mutableMapOf<VoiceTone, GenerativeModel>()
-    private val primaryChatModels = mutableMapOf<VoiceTone, GenerativeModel>()
-    private val fallbackChatModels = mutableMapOf<VoiceTone, GenerativeModel>()
 
     @OptIn(PublicPreviewAPI::class)
     private fun getTtsModel(tone: VoiceTone): GenerativeModel =
         ttsModels.getOrPut(tone) {
             Firebase.ai.generativeModel(
-                modelName = "gemini-3.1-flash-tts-preview",
+                modelName = "gemini-3.8-flash-lite-tts",
                 generationConfig = generationConfig {
                     responseModalities = listOf(ResponseModality.AUDIO)
                     speechConfig = SpeechConfig(Voice(tone.geminiVoiceName))
                 }
             )
         }
-
-    // Per-tone fast chat models for instant streaming replies with gemini-3.5-flash-lite (MINIMAL thinking) and gemini-4-hydrogen failover.
-    private fun getPrimaryChatModel(tone: VoiceTone): GenerativeModel =
-        primaryChatModels.getOrPut(tone) {
-            createModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, systemPromptForTone(tone), 2048)
-        }
-
-    private fun getFallbackChatModel(tone: VoiceTone): GenerativeModel =
-        fallbackChatModels.getOrPut(tone) {
-            createModel("gemini-4-hydrogen", ThinkingLevel.LOW, systemPromptForTone(tone), 2048)
-        }
-
-    private val primaryCodeModel by lazy {
-        createModel(
-            "gemini-4-hydrogen",
-            ThinkingLevel.LOW,
-            "You are Goldy Builder. Output clean, complete, runnable code with zero fluff or extra preamble.",
-            4096
-        )
-    }
-
-    private val fallbackCodeModel by lazy {
-        createModel(
-            "gemini-3.5-flash-lite",
-            ThinkingLevel.MINIMAL,
-            "You are Goldy Builder. Output clean, complete, runnable code with zero fluff or extra preamble.",
-            4096
-        )
-    }
 
     private val imageRemixModel by lazy {
         Firebase.ai.generativeModel(
@@ -161,9 +203,9 @@ class GeminiAiService(private val context: Context) {
         }
     }
 
-    private fun missingFirebaseError(): IllegalStateException = IllegalStateException(
-        "Firebase AI is not configured in this APK build (missing app/google-services.json). " +
-            "Commit app/google-services.json or set the GOOGLE_SERVICES_JSON GitHub secret, then rebuild."
+    private fun missingCloudError(): IllegalStateException = IllegalStateException(
+        "Cloud Gemini isn't configured yet. Open Settings → Gemini Cloud AI and paste your free " +
+            "AI Studio API key (aistudio.google.com/apikey), or add app/google-services.json to the build."
     )
 
     private suspend fun <T> runWithFallback(
@@ -171,7 +213,7 @@ class GeminiAiService(private val context: Context) {
         fallback: GenerativeModel,
         block: suspend (GenerativeModel) -> T
     ): T {
-        if (!isFirebaseReady()) throw missingFirebaseError()
+        if (!isFirebaseReady()) throw missingCloudError()
         try {
             return withTimeout(PRIMARY_TIMEOUT_MS) { block(primary) }
         } catch (e: TimeoutCancellationException) {
@@ -195,7 +237,7 @@ class GeminiAiService(private val context: Context) {
         attachedBitmap: Bitmap? = null,
         onPartial: ((String) -> Unit)? = null
     ): Result<String> {
-        if (!isFirebaseReady()) return Result.failure(missingFirebaseError())
+        if (!isCloudReady()) return Result.failure(missingCloudError())
         val langInstruction = when (language) {
             AssistantLanguage.ENGLISH -> "Reply in clear, natural conversational English."
             AssistantLanguage.HINDI -> "Reply in natural conversational Hindi using Devanagari script (हिन्दी)."
@@ -226,35 +268,16 @@ class GeminiAiService(private val context: Context) {
             $query
         """.trimIndent()
 
-        return try {
-            val text = runWithFallback(getPrimaryChatModel(voiceTone), getFallbackChatModel(voiceTone)) { model ->
-                val sb = StringBuilder()
-                val stream = if (attachedBitmap != null) {
-                    val mediaContent = content {
-                        text(prompt)
-                        image(attachedBitmap)
-                    }
-                    model.generateContentStream(mediaContent)
-                } else {
-                    model.generateContentStream(prompt)
-                }
-                stream.collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        sb.append(delta)
-                        onPartial?.invoke(sb.toString())
-                    }
-                }
-                sb.toString().trim()
-            }
-            if (text.isBlank()) Result.failure(IllegalStateException("Empty AI response."))
-            else Result.success(text)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Gemini chat generation failed", e)
-            Result.failure(e)
-        }
+        return completeText(
+            systemInstruction = systemPromptForTone(voiceTone),
+            prompt = prompt,
+            primaryModel = "gemini-3.5-flash-lite",
+            primaryLevel = ThinkingLevel.MINIMAL,
+            fallbackModel = "gemini-4-hydrogen",
+            fallbackLevel = ThinkingLevel.LOW,
+            bitmap = attachedBitmap,
+            onPartial = onPartial
+        )
     }
 
     /**
@@ -276,7 +299,15 @@ class GeminiAiService(private val context: Context) {
                 append("Enhance lighting, color palette, mood, and painterly stylization.")
             }
         }
-        if (!isFirebaseReady()) return Result.failure(missingFirebaseError())
+        if (!isCloudReady()) return Result.failure(missingCloudError())
+        if (useRest()) {
+            val restPrompt = if (inputBitmap != null) instruction else if (cleanCustom.isNotEmpty()) {
+                "Create an artistic $stylePreset illustration: $cleanCustom"
+            } else {
+                "Create a striking artistic $stylePreset portrait illustration in noir monochrome and warm gold lighting"
+            }
+            return restService.generateImage(restPrompt, inputBitmap)
+        }
         return try {
             val response = withTimeout(60_000L) {
                 if (inputBitmap != null) {
@@ -363,6 +394,14 @@ class GeminiAiService(private val context: Context) {
         }
         val prompt = "$stylePrompt Say ONLY this exact line:\n\"$cleanText\""
 
+        if (useRest()) {
+            return restService.synthesizeSpeech(
+                text = cleanText,
+                voiceName = tone.geminiVoiceName,
+                stylePrompt = stylePrompt
+            )
+        }
+
         var lastErr: Exception? = null
         repeat(2) { attempt ->
             try {
@@ -443,62 +482,42 @@ class GeminiAiService(private val context: Context) {
         userName: String,
         onPartial: (String) -> Unit
     ): Result<String> {
-        if (!isFirebaseReady()) return Result.failure(missingFirebaseError())
+        if (!isCloudReady()) return Result.failure(missingCloudError())
         val prompt = SkydivePrompt.buildWebsitePrompt(idea, existingHtml, stylePreset, userName)
-        return try {
-            val raw = runWithFallback(fallbackCodeModel, primaryCodeModel) { model ->
-                val sb = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) {
-                        sb.append(delta)
-                        onPartial(SkydivePrompt.cleanHtmlChunk(sb.toString()))
-                    }
-                }
-                sb.toString().trim()
-            }
-            val finalHtml = raw
-                .removePrefix("```html")
-                .removePrefix("```")
-                .removeSuffix("```")
-                .trim()
-            if (finalHtml.isBlank()) Result.failure(IllegalStateException("Empty HTML stream returned."))
-            else Result.success(finalHtml)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Streaming website generation failed", e)
-            Result.failure(e)
+        return completeText(
+            systemInstruction = "You are Goldy Builder. Output clean, complete, runnable code with zero fluff or extra preamble.",
+            prompt = prompt,
+            primaryModel = "gemini-4-hydrogen",
+            primaryLevel = ThinkingLevel.LOW,
+            fallbackModel = "gemini-3.5-flash-lite",
+            fallbackLevel = ThinkingLevel.MINIMAL,
+            maxTokens = 4096,
+            onPartial = { partial -> onPartial(SkydivePrompt.cleanHtmlChunk(partial)) }
+        ).map { raw ->
+            raw.removePrefix("```html").removePrefix("```").removeSuffix("```").trim()
         }
     }
 
     private suspend fun generateCodeRaw(prompt: String): Result<String> {
-        return try {
-            val result = runWithFallback(primaryCodeModel, fallbackCodeModel) { model ->
-                val sb = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) sb.append(delta)
-                }
-                sb.toString().trim()
-            }
-            if (result.isBlank()) Result.failure(IllegalStateException("Empty code response."))
-            else Result.success(
-                result
-                    .removePrefix("```kotlin")
-                    .removePrefix("```dart")
-                    .removePrefix("```javascript")
-                    .removePrefix("```tsx")
-                    .removePrefix("```html")
-                    .removePrefix("```")
-                    .removeSuffix("```")
-                    .trim()
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Gemini code generation failed", e)
-            Result.failure(e)
+        return completeText(
+            systemInstruction = "You are Goldy Builder. Output clean, complete, runnable code with zero fluff or extra preamble.",
+            prompt = prompt,
+            primaryModel = "gemini-4-hydrogen",
+            primaryLevel = ThinkingLevel.LOW,
+            fallbackModel = "gemini-3.5-flash-lite",
+            fallbackLevel = ThinkingLevel.MINIMAL,
+            maxTokens = 4096,
+            timeoutMs = 25_000L
+        ).map { result ->
+            result
+                .removePrefix("```kotlin")
+                .removePrefix("```dart")
+                .removePrefix("```javascript")
+                .removePrefix("```tsx")
+                .removePrefix("```html")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
         }
     }
 
@@ -527,27 +546,21 @@ class GeminiAiService(private val context: Context) {
             append("\nProvide complete, high-quality, practical code or advice without truncated placeholders.")
         }
 
-        return try {
-            val result = runWithFallback(primaryCodeModel, fallbackCodeModel) { model ->
-                val sb = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    val delta = chunk.text
-                    if (!delta.isNullOrEmpty()) sb.append(delta)
-                }
-                sb.toString().trim()
-            }
-            if (result.isBlank()) Result.failure(IllegalStateException("No response was generated."))
-            else Result.success(result)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Coding task failed", e)
-            Result.failure(e)
-        }
+        return completeText(
+            systemInstruction = "You are Goldy Senior AI Engineer.",
+            prompt = prompt,
+            primaryModel = "gemini-4-hydrogen",
+            primaryLevel = ThinkingLevel.LOW,
+            fallbackModel = "gemini-3.5-flash-lite",
+            fallbackLevel = ThinkingLevel.MINIMAL,
+            maxTokens = 4096,
+            timeoutMs = 25_000L
+        )
     }
 
     suspend fun generateAiImage(prompt: String): Result<Bitmap> {
-        if (!isFirebaseReady()) return Result.failure(missingFirebaseError())
+        if (!isCloudReady()) return Result.failure(missingCloudError())
+        if (useRest()) return restService.generateImage(prompt)
         return try {
             val response = withTimeout(60_000L) {
                 imageRemixModel.generateContent(prompt)
@@ -591,15 +604,18 @@ class GeminiAiService(private val context: Context) {
             - <Step 4>
         """.trimIndent()
 
-        return try {
-            val raw = runWithFallback(fallbackCodeModel, primaryCodeModel) { model ->
-                val sb = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    chunk.text?.let { sb.append(it) }
-                }
-                sb.toString()
-            }
+        val rawResult = completeText(
+            systemInstruction = "You are Goldy Advanced Math & Calculation Engine.",
+            prompt = prompt,
+            primaryModel = "gemini-3.5-flash-lite",
+            primaryLevel = ThinkingLevel.MINIMAL,
+            fallbackModel = "gemini-4-hydrogen",
+            fallbackLevel = ThinkingLevel.LOW
+        )
+        if (rawResult.isFailure) return Result.failure(rawResult.exceptionOrNull() ?: IllegalStateException("Calculation failed."))
+        val raw = rawResult.getOrThrow()
 
+        return try {
             var answer = ""
             var category = "Math"
             var explanation = ""
@@ -675,15 +691,20 @@ class GeminiAiService(private val context: Context) {
             - <Authoritative source / reference 3>
         """.trimIndent()
 
-        return try {
-            val raw = runWithFallback(primaryCodeModel, fallbackCodeModel) { model ->
-                val sb = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    chunk.text?.let { sb.append(it) }
-                }
-                sb.toString()
-            }
+        val rawResult = completeText(
+            systemInstruction = "You are Goldy Deep Research Intelligence.",
+            prompt = prompt,
+            primaryModel = "gemini-4-hydrogen",
+            primaryLevel = ThinkingLevel.LOW,
+            fallbackModel = "gemini-3.5-flash-lite",
+            fallbackLevel = ThinkingLevel.MINIMAL,
+            maxTokens = 4096,
+            timeoutMs = 25_000L
+        )
+        if (rawResult.isFailure) return Result.failure(rawResult.exceptionOrNull() ?: IllegalStateException("Deep research failed."))
+        val raw = rawResult.getOrThrow()
 
+        return try {
             val findings = mutableListOf<String>()
             val sources = mutableListOf<String>()
 
@@ -788,15 +809,14 @@ class GeminiAiService(private val context: Context) {
             STEP: <TOOL_NAME> | <param> | <rationale>
             No markdown fences or extra text.
         """.trimIndent()
-        return runCatching {
-            runWithFallback(primaryCodeModel, fallbackCodeModel) { model ->
-                val sb = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    chunk.text?.let { sb.append(it) }
-                }
-                sb.toString().trim()
-            }
-        }
+        return completeText(
+            systemInstruction = "You are Goldy's Adaptive Autonomous AI Agent planner.",
+            prompt = prompt,
+            primaryModel = "gemini-4-hydrogen",
+            primaryLevel = ThinkingLevel.LOW,
+            fallbackModel = "gemini-3.5-flash-lite",
+            fallbackLevel = ThinkingLevel.MINIMAL
+        )
     }
 
     suspend fun synthesizeAutonomousAgentResult(
@@ -828,14 +848,15 @@ class GeminiAiService(private val context: Context) {
             ANSWER: <your final answer>
             LESSON: <one short sentence lesson, max 16 words>
         """.trimIndent()
-        return runCatching {
-            val raw = runWithFallback(primaryCodeModel, fallbackCodeModel) { model ->
-                val sb = StringBuilder()
-                model.generateContentStream(prompt).collect { chunk ->
-                    chunk.text?.let { sb.append(it) }
-                }
-                sb.toString().trim()
-            }
+        val rawResult = completeText(
+            systemInstruction = "You are Goldy's Adaptive Autonomous AI Agent.",
+            prompt = prompt,
+            primaryModel = "gemini-4-hydrogen",
+            primaryLevel = ThinkingLevel.LOW,
+            fallbackModel = "gemini-3.5-flash-lite",
+            fallbackLevel = ThinkingLevel.MINIMAL
+        )
+        return rawResult.mapCatching { raw ->
             val answer = Regex("ANSWER:\\s*([\\s\\S]*?)(?=\\nLESSON:|$)", RegexOption.IGNORE_CASE)
                 .find(raw)?.groupValues?.get(1)?.trim()
                 ?.ifBlank { raw } ?: raw
@@ -890,22 +911,14 @@ class GeminiAiService(private val context: Context) {
             SAY: <one ultra-short sentence>
             REASON: <brief reason>
         """.trimIndent()
-        return runCatching {
-            val content = content {
-                if (screenshot != null) {
-                    image(screenshot)
-                }
-                text(prompt)
-            }
-            runWithFallback(getPrimaryChatModel(VoiceTone.NORMAL), getFallbackChatModel(VoiceTone.NORMAL)) { model ->
-                val sb = StringBuilder()
-                model.generateContentStream(content).collect { chunk ->
-                    chunk.text?.let { sb.append(it) }
-                }
-                sb.toString().trim()
-            }
-        }.onFailure { err ->
-            if (err is CancellationException) throw err
-        }
+        return completeText(
+            systemInstruction = "You are Goldy, a real-time Android phone-use agent.",
+            prompt = prompt,
+            primaryModel = "gemini-3.5-flash-lite",
+            primaryLevel = ThinkingLevel.MINIMAL,
+            fallbackModel = "gemini-4-hydrogen",
+            fallbackLevel = ThinkingLevel.LOW,
+            bitmap = screenshot
+        )
     }
 }
