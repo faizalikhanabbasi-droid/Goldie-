@@ -226,7 +226,7 @@ data class LiveCoderUiState(
     val stylePreset: String = "Obsidian Gold",
     val htmlCode: String = "",
     val isStreaming: Boolean = false,
-    val engineBadge: String = "GEMINI",
+    val engineBadge: String = "SMART",
     val charsPerSec: Int = 0,
     val elapsedMs: Long = 0L,
     val lineCount: Int = 0,

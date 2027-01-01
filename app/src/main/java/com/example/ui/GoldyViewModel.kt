@@ -61,6 +61,7 @@ import com.example.engine.PhoneUseUiState
 import com.example.engine.ScreenAgentEngine
 import com.example.engine.ScreenSnapshot
 import com.example.engine.SkydivePrompt
+import com.example.engine.SmartAppTemplates
 import com.example.engine.StudioBrainEngine
 import android.graphics.Bitmap
 import android.net.Uri
@@ -2711,14 +2712,17 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                // 3) Offline template starter fallback so the IDE still works without any model server
+                // 3) Smart domain-aware offline builder + live edits (works with zero external server!)
                 if (!aiSuccess) {
-                    val offlineHtml = localEngine.generateWebsiteOffline(
-                        prompt = if (existingHtml == null) prompt else "${_liveCoderState.value.prompt} — $prompt",
-                        stylePreset = stylePreset,
-                        userName = cfg.userName
-                    )
-                    val chunkSize = 85
+                    val offlineHtml = if (existingHtml != null) {
+                        SmartAppTemplates.applyLiveEdit(existingHtml, prompt)
+                    } else {
+                        SmartAppTemplates.generate(
+                            prompt = prompt,
+                            userName = cfg.userName
+                        )
+                    }
+                    val chunkSize = 110
                     var idx = 0
                     while (idx < offlineHtml.length) {
                         idx = (idx + chunkSize).coerceAtMost(offlineHtml.length)
@@ -2729,14 +2733,17 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                             lineCount = partial.count { it == '\n' } + 1,
                             charsPerSec = ((partial.length * 1000L) / elapsed).toInt(),
                             elapsedMs = elapsed,
-                            engineBadge = "LOCAL"
+                            engineBadge = "SMART",
+                            errorMessage = null
                         )
-                        delay(18L)
+                        delay(14L)
                     }
                     val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
                     _liveCoderState.value = _liveCoderState.value.copy(
                         isStreaming = false,
-                        statusMessage = "Built offline starter in ${String.format(java.util.Locale.US, "%.1f", elapsed / 1000f)}s — start ./goldie.sh for real local AI."
+                        errorMessage = null,
+                        viewMode = LiveCoderViewMode.PREVIEW,
+                        statusMessage = "Built in ${String.format(java.util.Locale.US, "%.1f", elapsed / 1000f)}s — live preview ready! Try 'Make it gold' or 'Add contact form'."
                     )
                 }
             } catch (ce: CancellationException) {
