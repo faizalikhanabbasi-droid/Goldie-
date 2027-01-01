@@ -200,10 +200,10 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
                 "3d house", "3d planet", "3d sword", "3d rocket", "3d heart", "3d cube",
                 "3d pyramid", "3d sphere", "3d crystal", "3d diamond", "3d torus",
                 "mair ko 3d", "mujhe 3d", "3d मॉडल", "3डी मॉडल"
-            )
+            ) || Regex("(?iu)\\b3\\s*d\\b").containsMatchIn(lower)
         ) {
             val cleanedPrompt = q
-                .replace(Regex("(?iu)\\b(mair ko|mujhe|mere ko|please|plz|zara|bana naa hai|banana hai|banao|bana do|make me|create|build|generate|show me|open|kholo|ka|ki|ek|a|an|3d model|3d studio)\\b"), " ")
+                .replace(Regex("(?iu)\\b(mair ko|mujhe|mere ko|please|plz|zara|bana naa hai|banana hai|banao|bana do|make me|create|build|generate|show me|open|kholo|ka|ki|ek|a|an|3d model|3d studio|3d)\\b"), " ")
                 .replace(Regex("\\s+"), " ")
                 .trim(' ', ',', '.', '!', '?')
             val preset = ThreeDModelPreset.detectFromPrompt(q)

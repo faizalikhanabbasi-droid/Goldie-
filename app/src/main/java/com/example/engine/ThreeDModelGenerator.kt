@@ -13,17 +13,25 @@ enum class ThreeDModelPreset(
     val description: String
 ) {
     CUBE("cube", "Cube", listOf("cube", "box", "block", "dice", "dabba"), "Beveled showcase cube with orbiting ring"),
-    CAR("car", "Sports Car", listOf("car", "gaadi", "gadi", "vehicle", "lamborghini", "sedan", "suv", "bike"), "Low-poly sports car body, cabin & wheels"),
+    CAR("car", "Sports Car", listOf("car", "gaadi", "gadi", "vehicle", "lamborghini", "lambo", "ferrari", "porsche", "porche", "mustang", "bmw", "audi", "supercar", "sports car", "sedan", "suv"), "Detailed sports car with cabin, spoiler, alloys & lights"),
+    BIKE("bike", "Sport Bike", listOf("bike", "motorcycle", "motorbike", "bullet", "ducati", "ninja", "sports bike", "bike racing"), "Sport motorcycle with fairing, forks, exhaust & alloys"),
     ROBOT("robot", "Robot", listOf("robot", "bot", "android", "mech", "humanoid", "ironman", "man"), "Stylized 3D robot with visor & limbs"),
     HOUSE("house", "House", listOf("house", "home", "ghar", "makan", "building", "villa", "room"), "3D house with pitched roof & base"),
     PLANET("planet", "Planet", listOf("planet", "saturn", "earth", "solar", "space", "globe", "moon", "duniya"), "Ringed planet with orbital ring"),
     SWORD("sword", "Sword", listOf("sword", "talwar", "blade", "knife", "katana", "weapon"), "Forged 3D blade, guard & hilt"),
-    ROCKET("rocket", "Rocket", listOf("rocket", "ship", "spaceship", "missile", "plane", "jet"), "Space rocket with nose cone & fins"),
+    ROCKET("rocket", "Rocket", listOf("rocket", "spaceship", "missile", "space ship"), "Space rocket with nose cone & fins"),
+    AIRPLANE("airplane", "Airliner", listOf("airplane", "aeroplane", "plane", "jet", "aircraft", "flight", "hawai jahaaz", "jahaz"), "Passenger airliner with fuselage, wings, engines & tail"),
     PYRAMID("pyramid", "Pyramid", listOf("pyramid", "temple", "mandir", "egypt", "tower", "cone"), "Classic 3D pyramid with stepped pedestal"),
     TORUS("torus", "Torus", listOf("torus", "donut", "ring", "wheel", "tyre", "loop"), "Smooth parametric 3D torus"),
     HEART("heart", "Heart", listOf("heart", "dil", "love", "pyaar"), "Extruded 3D geometric heart"),
     SPHERE("sphere", "Sphere", listOf("sphere", "ball", "orb", "football", "cricket"), "Faceted 3D shaded sphere"),
-    CRYSTAL("crystal", "Crystal", listOf("crystal", "diamond", "gem", "heera", "jewel", "stone"), "Faceted octahedral diamond crystal");
+    CRYSTAL("crystal", "Crystal", listOf("crystal", "diamond", "gem", "heera", "jewel", "stone"), "Faceted octahedral diamond crystal"),
+    GUITAR("guitar", "Guitar", listOf("guitar", "acoustic guitar", "music instrument", "gitar"), "Acoustic guitar with body, sound hole, neck & strings"),
+    DRONE("drone", "Drone", listOf("drone", "quadcopter", "quad", "camera drone"), "Quadcopter drone with rotors, arms, camera & skids"),
+    PHONE("phone", "Smartphone", listOf("phone", "smartphone", "mobile", "iphone", "android phone", "cellphone"), "Smartphone with lit screen, app icons & camera lenses"),
+    TROPHY("trophy", "Trophy", listOf("trophy", "award", "prize", "cup", "winner", "champion"), "Gold champion trophy cup with handles, stem & base"),
+    TREE("tree", "Pine Tree", listOf("tree", "pine", "ped", "plant", "christmas tree", "jungle"), "Layered low-poly pine tree with trunk & foliage"),
+    HEADPHONES("headphones", "Headphones", listOf("headphones", "headphone", "earphones", "headset", "earbuds"), "Over-ear headphones with padded cups & headband");
 
     companion object {
         fun detectFromPrompt(prompt: String): ThreeDModelPreset {
@@ -272,20 +280,76 @@ object ThreeDModelGenerator {
     },
     car() {
       const m = createMesh();
-      addBox(m, 0, -0.25, 0, 1.45, 0.45, 3.0); // lower chassis
-      addBox(m, 0, 0.16, -0.15, 1.22, 0.42, 1.45, [40,48,60]); // cabin glass
-      addBox(m, 0, 0.38, -0.15, 1.12, 0.08, 1.25); // roof
-      addBox(m, 0, 0.08, -1.38, 1.38, 0.1, 0.28); // rear spoiler wing
-      addBox(m, -0.45, -0.05, -1.18, 0.08, 0.22, 0.08);
-      addBox(m,  0.45, -0.05, -1.18, 0.08, 0.22, 0.08);
-      addBox(m, -0.45, -0.2, 1.52, 0.34, 0.1, 0.06, [255,250,200]); // headlights
-      addBox(m,  0.45, -0.2, 1.52, 0.34, 0.1, 0.06, [255,250,200]);
-      addBox(m, -0.46, -0.16, -1.52, 0.36, 0.1, 0.06, [248,80,80]); // tail lights
-      addBox(m,  0.46, -0.16, -1.52, 0.36, 0.1, 0.06, [248,80,80]);
-      const wheels = [[-0.78,-0.42,0.92],[0.78,-0.42,0.92],[-0.78,-0.42,-0.92],[0.78,-0.42,-0.92]];
+      // Main body (tint null -> follows the color swatch)
+      addBox(m, 0, -0.30, 0, 1.52, 0.40, 3.15);            // lower chassis
+      addBox(m, 0, -0.06, 0.55, 1.44, 0.22, 1.55);          // hood / front
+      addBox(m, 0, -0.08, -1.12, 1.44, 0.26, 0.85);         // rear deck
+      addBox(m, 0, -0.18, 0, 1.58, 0.14, 2.95);             // side skirt
+      // Cabin glass + roof
+      addBox(m, 0, 0.20, -0.18, 1.20, 0.40, 1.42, [34,44,60]);
+      addBox(m, 0, 0.43, -0.22, 1.08, 0.09, 1.12);
+      addBox(m, 0, 0.15, 0.56, 1.08, 0.15, 0.10, [34,44,60]);
+      // Gold racing stripes
+      addBox(m, 0, 0.065, 0.62, 0.20, 0.03, 1.35, [245,197,66]);
+      addBox(m, 0, 0.485, -0.22, 0.18, 0.03, 0.95, [245,197,66]);
+      // Rear spoiler
+      addBox(m, 0, 0.17, -1.42, 1.42, 0.09, 0.30);
+      addBox(m, -0.48, -0.02, -1.30, 0.09, 0.26, 0.09);
+      addBox(m,  0.48, -0.02, -1.30, 0.09, 0.26, 0.09);
+      // Mirrors
+      addBox(m, -0.75, 0.26, 0.32, 0.16, 0.10, 0.12);
+      addBox(m,  0.75, 0.26, 0.32, 0.16, 0.10, 0.12);
+      // Lights
+      addBox(m, -0.46, -0.20, 1.60, 0.36, 0.12, 0.07, [255,250,214]);
+      addBox(m,  0.46, -0.20, 1.60, 0.36, 0.12, 0.07, [255,250,214]);
+      addBox(m, -0.48, -0.18, -1.60, 0.38, 0.12, 0.07, [255,70,70]);
+      addBox(m,  0.48, -0.18, -1.60, 0.38, 0.12, 0.07, [255,70,70]);
+      // Wheels: tire + alloy + gold hub
+      const wheels = [[-0.80,-0.44,0.98],[0.80,-0.44,0.98],[-0.80,-0.44,-1.02],[0.80,-0.44,-1.02]];
       for (const w of wheels) {
-        addCylinder(m, w[0], w[1], w[2], 0.34, 0.34, 0.26, 12, 'x', [28,28,34]);
-        addCylinder(m, w[0]+(w[0]>0?0.02:-0.02), w[1], w[2], 0.18, 0.18, 0.28, 10, 'x', [210,210,220]);
+        addCylinder(m, w[0], w[1], w[2], 0.37, 0.37, 0.28, 14, 'x', [22,22,28]);
+        const ox = w[0] > 0 ? 0.03 : -0.03;
+        addCylinder(m, w[0]+ox, w[1], w[2], 0.22, 0.22, 0.30, 10, 'x', [205,208,220]);
+        addCylinder(m, w[0]+ox*1.7, w[1], w[2], 0.08, 0.08, 0.32, 8, 'x', [245,197,66]);
+      }
+      return m;
+    },
+    bike() {
+      const m = createMesh();
+      for (const z of [0.88, -0.88]) {
+        addCylinder(m, 0, -0.52, z, 0.44, 0.44, 0.20, 16, 'x', [20,20,26]);
+        addCylinder(m,  0.11, -0.52, z, 0.24, 0.24, 0.05, 12, 'x', [205,208,220]);
+        addCylinder(m, -0.11, -0.52, z, 0.24, 0.24, 0.05, 12, 'x', [205,208,220]);
+        addCylinder(m, 0, -0.52, z, 0.08, 0.08, 0.24, 8, 'x', [245,197,66]);
+      }
+      addBox(m, 0, -0.28, 0.05, 0.42, 0.34, 0.50, [55,55,64]);
+      addBox(m, 0, -0.02, 0.18, 0.52, 0.40, 0.85);
+      addBox(m, 0, 0.20, 0.28, 0.44, 0.20, 0.55);
+      addBox(m, 0, 0.24, -0.42, 0.40, 0.13, 0.62, [32,32,40]);
+      addBox(m, 0, 0.06, 0.72, 0.34, 0.30, 0.10, [28,36,50]);
+      addBox(m, 0, 0.10, 0.78, 0.22, 0.14, 0.06, [255,250,210]);
+      addBox(m, 0, 0.22, -0.74, 0.26, 0.12, 0.06, [255,70,70]);
+      addBox(m, -0.13, -0.18, 0.80, 0.07, 0.72, 0.07, [190,190,200]);
+      addBox(m,  0.13, -0.18, 0.80, 0.07, 0.72, 0.07, [190,190,200]);
+      addCylinder(m, 0, 0.34, 0.84, 0.045, 0.045, 0.72, 8, 'x', [40,40,48]);
+      addCylinder(m, 0.30, -0.34, -0.55, 0.10, 0.12, 0.85, 10, 'z', [170,172,182]);
+      return m;
+    },
+    airplane() {
+      const m = createMesh();
+      addCylinder(m, 0, 0, 0, 0.27, 0.30, 2.5, 18, 'z');
+      addCylinder(m, 0, 0, 1.52, 0.03, 0.27, 0.62, 18, 'z');
+      addCylinder(m, 0, 0.02, -1.42, 0.26, 0.10, 0.50, 14, 'z');
+      addBox(m, 0, -0.06, 0.15, 3.30, 0.08, 0.78);
+      addBox(m, 0, 0.10, -1.28, 1.25, 0.06, 0.34);
+      addBox(m, 0, 0.42, -1.32, 0.08, 0.66, 0.46);
+      addCylinder(m, -0.72, -0.20, 0.12, 0.13, 0.15, 0.50, 12, 'z', [185,188,198]);
+      addCylinder(m,  0.72, -0.20, 0.12, 0.13, 0.15, 0.50, 12, 'z', [185,188,198]);
+      addBox(m, 0, 0.17, 1.12, 0.34, 0.14, 0.22, [24,34,52]);
+      for (let i = 0; i < 6; i++) {
+        const z = 0.75 - i * 0.32;
+        addBox(m, -0.275, 0.08, z, 0.03, 0.10, 0.13, [28,40,60]);
+        addBox(m,  0.275, 0.08, z, 0.03, 0.10, 0.13, [28,40,60]);
       }
       return m;
     },
@@ -416,13 +480,98 @@ object ThreeDModelGenerator {
         m.f.push({ idx:[o+n, o+i, bot], tint:null });
       }
       return m;
+    },
+    guitar() {
+      const m = createMesh();
+      addCylinder(m, 0, -0.62, 0, 0.50, 0.58, 0.20, 20, 'z', [150,86,44]);
+      addCylinder(m, 0, -0.20, 0, 0.38, 0.46, 0.20, 20, 'z', [166,98,52]);
+      addCylinder(m, 0, -0.46, 0.11, 0.17, 0.17, 0.04, 16, 'z', [24,14,9]);
+      addBox(m, 0, 0.52, 0, 0.17, 1.28, 0.12, [96,58,32]);
+      addBox(m, 0, 0.52, 0.075, 0.14, 1.22, 0.03, [42,28,18]);
+      addBox(m, 0, 1.26, 0, 0.26, 0.32, 0.13, [120,72,40]);
+      addBox(m, 0, -0.66, 0.12, 0.30, 0.08, 0.05, [40,24,14]);
+      for (let i = -1; i <= 1; i++) {
+        addBox(m, i*0.045, 0.34, 0.095, 0.012, 1.55, 0.012, [232,232,238]);
+      }
+      for (let i = 0; i < 3; i++) {
+        addCylinder(m, -0.15, 1.18 + i*0.09, 0, 0.03, 0.03, 0.12, 8, 'x', [220,220,228]);
+        addCylinder(m,  0.15, 1.18 + i*0.09, 0, 0.03, 0.03, 0.12, 8, 'x', [220,220,228]);
+      }
+      return m;
+    },
+    drone() {
+      const m = createMesh();
+      addBox(m, 0, 0.12, 0, 0.72, 0.26, 0.72);
+      addSphere(m, 0, 0.30, 0, 0.20, 8, 12, [34,44,60]);
+      addBox(m, 0, 0.12, 0, 1.95, 0.10, 0.16);
+      addBox(m, 0, 0.12, 0, 0.16, 0.10, 1.95);
+      const ends = [[0.98,0,0],[-0.98,0,0],[0,0,0.98],[0,0,-0.98]];
+      for (const e of ends) {
+        addCylinder(m, e[0], 0.16, e[2], 0.13, 0.13, 0.18, 10, 'y', [40,40,48]);
+        addBox(m, e[0], 0.28, e[2], 0.62, 0.03, 0.10, [28,28,34]);
+        addBox(m, e[0], 0.285, e[2], 0.10, 0.03, 0.62, [28,28,34]);
+      }
+      addBox(m, 0, -0.10, 0.30, 0.22, 0.18, 0.20, [28,28,36]);
+      addCylinder(m, 0, -0.10, 0.42, 0.08, 0.08, 0.06, 12, 'z', [12,16,24]);
+      addBox(m, -0.34, -0.28, 0, 0.06, 0.06, 0.95, [60,60,68]);
+      addBox(m,  0.34, -0.28, 0, 0.06, 0.06, 0.95, [60,60,68]);
+      return m;
+    },
+    phone() {
+      const m = createMesh();
+      addBox(m, 0, 0, 0, 0.86, 1.72, 0.12, [26,26,32]);
+      addBox(m, 0, 0.02, 0.065, 0.76, 1.52, 0.03, [64,132,226]);
+      const iconCols = [[248,113,113],[245,197,66],[74,222,128],[56,189,248],[192,132,252],[255,255,255]];
+      let k = 0;
+      for (let r = 0; r < 3; r++) for (let c = 0; c < 2; c++) {
+        addBox(m, -0.19 + c*0.38, 0.42 - r*0.34, 0.085, 0.16, 0.16, 0.02, iconCols[k % iconCols.length]);
+        k++;
+      }
+      addBox(m, 0, -0.66, 0.085, 0.26, 0.05, 0.02, [220,220,230]);
+      addBox(m, -0.24, 0.70, 0.08, 0.24, 0.24, 0.05, [18,18,22]);
+      addCylinder(m, -0.29, 0.74, 0.12, 0.06, 0.06, 0.04, 12, 'z', [8,10,16]);
+      addCylinder(m, -0.19, 0.66, 0.12, 0.06, 0.06, 0.04, 12, 'z', [8,10,16]);
+      addBox(m, 0, 0.80, 0.07, 0.22, 0.03, 0.02, [10,10,14]);
+      return m;
+    },
+    trophy() {
+      const m = createMesh();
+      addBox(m, 0, -1.18, 0, 0.85, 0.20, 0.85, [120,78,28]);
+      addBox(m, 0, -1.04, 0, 0.60, 0.10, 0.60, [150,100,36]);
+      addCylinder(m, 0, -0.78, 0, 0.11, 0.15, 0.45, 12, 'y', [245,197,66]);
+      addCylinder(m, 0, -0.30, 0, 0.44, 0.22, 0.62, 18, 'y', [250,205,80]);
+      addTorus(m, 0, 0.02, 0, 0.44, 0.045, 24, 8, 0, [255,220,120]);
+      addTorus(m, -0.46, -0.28, 0, 0.20, 0.045, 18, 8, 1.5708, [245,197,66]);
+      addTorus(m,  0.46, -0.28, 0, 0.20, 0.045, 18, 8, 1.5708, [245,197,66]);
+      addBox(m, 0, -0.30, 0.30, 0.26, 0.18, 0.05, [255,235,170]);
+      return m;
+    },
+    tree() {
+      const m = createMesh();
+      addCylinder(m, 0, -1.05, 0, 0.13, 0.20, 0.80, 10, 'y', [108,68,38]);
+      addCylinder(m, 0, -0.42, 0, 0.0, 0.78, 1.15, 12, 'y', [40,120,58]);
+      addCylinder(m, 0, 0.28, 0, 0.0, 0.60, 1.00, 12, 'y', [52,142,68]);
+      addCylinder(m, 0, 0.92, 0, 0.0, 0.42, 0.85, 12, 'y', [66,162,82]);
+      return m;
+    },
+    headphones() {
+      const m = createMesh();
+      addTorus(m, 0, 0.18, 0, 0.62, 0.075, 26, 10, 1.5708, [38,38,46]);
+      addCylinder(m, -0.62, -0.28, 0, 0.27, 0.27, 0.22, 16, 'x', [28,28,34]);
+      addCylinder(m,  0.62, -0.28, 0, 0.27, 0.27, 0.22, 16, 'x', [28,28,34]);
+      addCylinder(m, -0.70, -0.28, 0, 0.19, 0.19, 0.10, 14, 'x', [70,72,84]);
+      addCylinder(m,  0.70, -0.28, 0, 0.19, 0.19, 0.10, 14, 'x', [70,72,84]);
+      addBox(m, -0.62, 0.02, 0, 0.10, 0.34, 0.12, [48,48,58]);
+      addBox(m,  0.62, 0.02, 0, 0.10, 0.34, 0.12, [48,48,58]);
+      return m;
     }
   };
 
   const LABELS = {
-    cube:'Cube', car:'Sports Car', robot:'Robot', house:'House',
-    planet:'Planet', sword:'Sword', rocket:'Rocket', pyramid:'Pyramid',
-    torus:'Torus', heart:'Heart', sphere:'Sphere', crystal:'Crystal'
+    cube:'Cube', car:'Sports Car', bike:'Sport Bike', robot:'Robot', house:'House',
+    planet:'Planet', sword:'Sword', rocket:'Rocket', airplane:'Airliner', pyramid:'Pyramid',
+    torus:'Torus', heart:'Heart', sphere:'Sphere', crystal:'Crystal',
+    guitar:'Guitar', drone:'Drone', phone:'Smartphone', trophy:'Trophy', tree:'Pine Tree', headphones:'Headphones'
   };
 
   let currentId = '${preset.id}';
