@@ -62,6 +62,14 @@ class GeminiAiService(private val context: Context) {
     suspend fun testApiKey(): Result<String> = restService.testKey()
     private fun useRest(): Boolean = hasApiKey() && !isFirebaseReady()
 
+    private fun thinkingLevelName(level: ThinkingLevel): String = when (level) {
+        ThinkingLevel.MINIMAL -> "MINIMAL"
+        ThinkingLevel.LOW -> "LOW"
+        ThinkingLevel.MEDIUM -> "MEDIUM"
+        ThinkingLevel.HIGH -> "HIGH"
+        else -> "LOW"
+    }
+
     private fun firebaseModel(modelName: String, level: ThinkingLevel, systemText: String, maxTokens: Int): GenerativeModel {
         val cacheKey = "$modelName|$level|$systemText|$maxTokens"
         return dynamicModels.getOrPut(cacheKey) { createModel(modelName, level, systemText, maxTokens) }
@@ -89,8 +97,8 @@ class GeminiAiService(private val context: Context) {
                 prompt = prompt,
                 primaryModel = primaryModel,
                 fallbackModel = fallbackModel,
-                primaryLevel = primaryLevel.name,
-                fallbackLevel = fallbackLevel.name,
+                primaryLevel = thinkingLevelName(primaryLevel),
+                fallbackLevel = thinkingLevelName(fallbackLevel),
                 maxOutputTokens = maxTokens,
                 bitmap = bitmap,
                 onPartial = onPartial,
