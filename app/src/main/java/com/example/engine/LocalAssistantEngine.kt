@@ -352,18 +352,30 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
                 openSubScreen = "DEEP_RESEARCH_STUDIO"
             )
         }
-        if (containsAny(lower, "create image", "generate image", "ai image", "draw image", "photo banao", "tasveer banao", "चित्र बनाओ", "image creation", "image maker", "ai drawing")) {
+        val imageSubject = matchImagePrompt(q)
+        if (imageSubject != null) {
+            val subjectLine = imageSubject.takeIf { it.isNotBlank() }
             return LocalCommandOutcome(
                 handled = true,
                 reply = localized(
                     language,
-                    "Opening AI Image Creator Studio for you, $userName! Type any imagination or prompt and I'll generate the image.",
-                    "ज़रूर $userName! मैं AI Image Creator खोल रही हूँ — कोई भी प्रॉम्प्ट बोलिए या लिखिए, मैं तस्वीर बना दूँगी।",
-                    "Bilkul $userName! AI Image Creator Studio khol rahi hoon — jo bhi prompt doge, uski HD photo generate ho jayegi!"
+                    if (subjectLine != null)
+                        "On it, $userName! Opening AI Image Studio and generating: \"$subjectLine\"."
+                    else
+                        "Opening AI Image Creator Studio for you, $userName! Type any imagination or prompt and I'll generate the image.",
+                    if (subjectLine != null)
+                        "जी $userName! AI Image Studio खोल रही हूँ और \"$subjectLine\" की तस्वीर बना रही हूँ।"
+                    else
+                        "ज़रूर $userName! मैं AI Image Creator खोल रही हूँ — कोई भी प्रॉम्प्ट बोलिए या लिखिए, मैं तस्वीर बना दूँगी।",
+                    if (subjectLine != null)
+                        "Bilkul $userName! Image Studio khol kar \"$subjectLine\" generate kar rahi hoon."
+                    else
+                        "Bilkul $userName! AI Image Creator Studio khol rahi hoon — jo bhi prompt doge, uski HD photo generate ho jayegi!"
                 ),
                 engineBadge = "SKILL",
-                actionLabel = "Image Creator",
-                openSubScreen = "IMAGE_CREATOR_STUDIO"
+                actionLabel = "Image Creator" + (subjectLine?.let { " • $it" } ?: ""),
+                openSubScreen = "IMAGE_CREATOR_STUDIO",
+                autoPrompt = subjectLine
             )
         }
         if (containsAny(lower, "ai automation", "open automation", "automation studio", "automations", "rule engine", "fixed rules", "automation rules")) {
@@ -1825,6 +1837,60 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
 
     private fun containsAny(text: String, vararg keywords: String): Boolean =
         keywords.any { text.contains(it) }
+
+    private val imageWordRegex = Regex("(?iu)\\b(images?|photos?|pictures?|pics?|tasveer(?:ein)?|फोटो|तस्वीर(?:ें)?|चित्र)\\b")
+    private val imageGenVerbRegex = Regex("(?iu)\\b(gen\\w*|generat\\w*|creat\\w*|mak\\w*|draw\\w*|paint\\w*|render\\w*|bana\\w*|बना\\w*)\\b")
+    private val drawStartRegex = Regex("(?iu)^(?:please\\s+|pls\\s+|plz\\s+)?(?:draw|paint|sketch)\\b")
+
+    /**
+     * Typo-tolerant image-generation intent: "genrat a image of porche", "photo of a cat",
+     * "draw a dragon", "tasveer banao pahad ki". Returns the cleaned subject (possibly empty),
+     * or null when the query is not an image-generation request.
+     */
+    private fun matchImagePrompt(query: String): String? {
+        val q = query.trim()
+        if (q.length < 4) return null
+        val hasImageWord = imageWordRegex.containsMatchIn(q)
+        val hasGenVerb = imageGenVerbRegex.containsMatchIn(q)
+        val startsDraw = drawStartRegex.containsMatchIn(q)
+        val ofAfterImage = Regex(
+            "(?iu)(?:image|images|photo|photos|picture|pictures|pic|pics|tasveer(?:ein)?|फोटो|तस्वीर(?:ें)?|चित्र)\\s+(?:of|ki|ka|ke)?\\s*\\S"
+        ).containsMatchIn(q)
+        val isImageRequest = (hasImageWord && hasGenVerb) || (hasImageWord && ofAfterImage) || startsDraw
+        if (!isImageRequest) return null
+
+        // 1) Subject right after the image noun: "image of <subject>" / "photo <subject>"
+        var subject: String? = Regex(
+            "(?iu)(?:image|images|photo|photos|picture|pictures|pic|pics|tasveer(?:ein)?|फोटो|तस्वीर(?:ें)?|चित्र)\\s+(?:of\\s+|ki\\s+|ka\\s+|ke\\s+)?(.+)$"
+        ).find(q)?.groupValues?.get(1)
+
+        // 2) "draw/paint/sketch <subject>"
+        if (subject.isNullOrBlank()) {
+            subject = Regex(
+                "(?iu)^(?:please\\s+|pls\\s+|plz\\s+)?(?:draw|paint|sketch)\\s+(?:me\\s+)?(?:a|an|the)?\\s*(.+)$"
+            ).find(q)?.groupValues?.get(1)
+        }
+
+        // 3) Fallback: clean the whole query.
+        if (subject.isNullOrBlank()) subject = q
+
+        val cleaned = subject
+            .replace(
+                Regex("(?iu)\\b(gen\\w*|generat\\w*|creat\\w*|mak\\w*|draw\\w*|paint\\w*|render\\w*|bana\\w*|बना\\w*|image|images|photo|photos|picture|pictures|pic|pics|tasveer(?:ein)?|फोटो|तस्वीर(?:ें)?|चित्र)\\b"),
+                " "
+            )
+            .replace(
+                Regex("(?iu)\\b(please|pls|plz|kindly|can|could|you|will|would|mujhe|mujhko|maine|mere|mera|meri|liye|karo|kardo|banao|bana|do|बनाओ|बना|को|की|का|के|एक|और|मुझे)\\b"),
+                " "
+            )
+            .replace(Regex("[?.,!;:]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .replace(Regex("(?iu)^(a|an|the|ek)\\s+"), "")
+            .replace(Regex("(?iu)\\s+(ki|ka|ke|ko|se|par|pe)$"), "")
+            .trim()
+        return cleaned.take(160)
+    }
 
     private fun localized(lang: AssistantLanguage, en: String, hi: String, hinglish: String): String =
         when (lang) {

@@ -220,6 +220,7 @@ fun GoldyApp(
     val calculatorState by vm.calculatorState.collectAsStateWithLifecycle()
     val deepResearchState by vm.deepResearchState.collectAsStateWithLifecycle()
     val imageCreatorState by vm.imageCreatorState.collectAsStateWithLifecycle()
+    val imageCreatorAutoPrompt by vm.imageCreatorAutoPrompt.collectAsStateWithLifecycle()
     val dataPackStatus by vm.dataPackStatus.collectAsStateWithLifecycle()
     val automationRules by vm.automationRules.collectAsStateWithLifecycle()
     val automationLogs by vm.automationLogs.collectAsStateWithLifecycle()
@@ -530,6 +531,8 @@ fun GoldyApp(
                             )
                             activeSub is SubScreen.ImageCreatorStudio -> ImageCreatorStudioScreen(
                                 state = imageCreatorState,
+                                initialPrompt = imageCreatorAutoPrompt.orEmpty(),
+                                onAutoPromptConsumed = vm::consumeImageCreatorAutoPrompt,
                                 onGenerateImage = vm::generateAiImage,
                                 onResetState = vm::resetImageCreatorState,
                                 onBack = vm::closeSubScreen,

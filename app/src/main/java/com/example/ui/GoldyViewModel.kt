@@ -189,6 +189,9 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     // AI Image Creator Studio states
     private val _imageCreatorState = MutableStateFlow<AsyncResultState<ImageCreationResult>>(AsyncResultState.Idle)
     val imageCreatorState: StateFlow<AsyncResultState<ImageCreationResult>> = _imageCreatorState.asStateFlow()
+    // One-shot prompt handed to Image Studio from a chat/voice image command (auto-generates).
+    private val _imageCreatorAutoPrompt = MutableStateFlow<String?>(null)
+    val imageCreatorAutoPrompt: StateFlow<String?> = _imageCreatorAutoPrompt.asStateFlow()
 
     // GitHub Skill Search & Import states
     private val _githubSearchState = MutableStateFlow<AsyncResultState<List<GitHubRepoResult>>>(AsyncResultState.Idle)
@@ -669,7 +672,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                         "CODING_ASSISTANT" -> openSubScreen(SubScreen.CodingAssistant)
                         "CALCULATOR_STUDIO" -> openSubScreen(SubScreen.CalculatorStudio)
                         "DEEP_RESEARCH_STUDIO" -> openSubScreen(SubScreen.DeepResearchStudio)
-                        "IMAGE_CREATOR_STUDIO" -> openSubScreen(SubScreen.ImageCreatorStudio)
+                        "IMAGE_CREATOR_STUDIO" -> {
+                            _imageCreatorAutoPrompt.value = localOutcome.autoPrompt?.takeIf { it.isNotBlank() }
+                            openSubScreen(SubScreen.ImageCreatorStudio)
+                        }
                         "AUTOMATION_STUDIO" -> openSubScreen(SubScreen.AutomationStudio)
                         "ADAPTIVE_AGENT_STUDIO" -> openSubScreen(SubScreen.AdaptiveAgentStudio)
                         "PHONE_USE_AGENT" -> {
@@ -2041,6 +2047,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetImageCreatorState() {
         _imageCreatorState.value = AsyncResultState.Idle
+    }
+
+    fun consumeImageCreatorAutoPrompt() {
+        _imageCreatorAutoPrompt.value = null
     }
 
     // ========================================================================
