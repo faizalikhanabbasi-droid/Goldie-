@@ -8,7 +8,10 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ServiceInfo
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import androidx.core.content.ContextCompat
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -116,6 +119,17 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         connectorManager = PhoneConnectorManager(applicationContext)
         localEngine = LocalAssistantEngine(connectorManager)
         tts = TextToSpeech(this, this)
+        // Ensure only one Goldy mic/TTS owner at any instant
+        GoldyVoiceController.onBeforeAppVoice = {
+            runCatching {
+                speechRecognizer?.stopListening()
+                speechRecognizer?.cancel()
+                speechRecognizer?.destroy()
+            }
+            speechRecognizer = null
+            isListening = false
+            runCatching { tts?.stop() }
+        }
 
         createNotificationChannel()
         val notification = buildNotification()
@@ -123,7 +137,8 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             startForeground(
                 NOTIFICATION_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             )
         } else {
             startForeground(NOTIFICATION_ID, notification)
@@ -154,10 +169,32 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
 
     private fun applyTtsLocale() {
         val cfg = settingsRepo.settings.value
+        val engine = tts ?: return
+        runCatching {
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .build()
+            )
+        }
         val locale = Locale.forLanguageTag(cfg.language.ttsLocaleTag)
-        tts?.language = locale
-        tts?.setSpeechRate(cfg.speechRate)
-        tts?.setPitch(cfg.speechPitch)
+        val res = engine.setLanguage(locale)
+        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+            val fb = engine.setLanguage(Locale.forLanguageTag("en-IN"))
+            if (fb == TextToSpeech.LANG_MISSING_DATA || fb == TextToSpeech.LANG_NOT_SUPPORTED) {
+                engine.setLanguage(Locale.US)
+            }
+        }
+        // Prefer locally installed voice so overlay replies speak immediately offline
+        runCatching {
+            val offlineVoice = engine.voices
+                ?.filter { !it.isNetworkConnectionRequired && it.locale.language.equals(locale.language, true) }
+                ?.maxByOrNull { it.quality }
+            if (offlineVoice != null) engine.voice = offlineVoice
+        }
+        engine.setSpeechRate(cfg.speechRate)
+        engine.setPitch(cfg.speechPitch)
     }
 
     private fun dp(value: Int): Int = TypedValue.applyDimension(
@@ -547,6 +584,17 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun startListening() {
+        // Release main app's recognizer/TTS before opening the overlay mic
+        GoldyVoiceController.releaseActiveVoiceHardware()
+        val hasMic = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasMic) {
+            statusTextView?.text = "Mic permission needed"
+            replyTextView?.text = "Pehle Goldy app open karke Microphone permission Allow karo, phir yahan Speak dabao."
+            return
+        }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
             statusTextView?.text = "Speech recognizer unavailable"
             return
@@ -575,7 +623,12 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                     override fun onError(error: Int) {
                         isListening = false
                         micButtonView?.text = "Speak"
-                        statusTextView?.text = "Tap Speak to try again"
+                        statusTextView?.text = when (error) {
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission needed"
+                            SpeechRecognizer.ERROR_AUDIO -> "Mic busy — close other audio apps"
+                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Check internet or offline voice pack"
+                            else -> "Tap Speak to try again ($error)"
+                        }
                         updateBubbleGlow(active = isScreenShareActive)
                     }
 
@@ -626,7 +679,9 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         try {
             speechRecognizer?.stopListening()
             speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
         } catch (_: Throwable) {}
+        speechRecognizer = null
     }
 
     private fun tryLaunchPackage(vararg packages: String): Boolean {
@@ -756,9 +811,12 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         replyTextView?.scrollTo(0, 0)
         val cfg = settingsRepo.settings.value
         if (cfg.autoSpeakEnabled && ttsReady) {
-            applyTtsLocale()
-            val spokenShort = reply.replace(Regex("[*_`#]"), "").take(260)
-            tts?.speak(spokenShort, TextToSpeech.QUEUE_FLUSH, null, "goldy_overlay_tts")
+            GoldyVoiceController.releaseActiveVoiceHardware()
+            mainHandler.postDelayed({
+                applyTtsLocale()
+                val spokenShort = reply.replace(Regex("[*_`#]"), "").take(260)
+                tts?.speak(spokenShort, TextToSpeech.QUEUE_FLUSH, null, "goldy_overlay_tts")
+            }, 180L)
         }
     }
 
@@ -820,6 +878,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             tts?.stop()
             tts?.shutdown()
         } catch (_: Throwable) {}
+        GoldyVoiceController.onBeforeAppVoice = null
         tts = null
         super.onDestroy()
     }

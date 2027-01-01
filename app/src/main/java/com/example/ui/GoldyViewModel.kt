@@ -273,13 +273,16 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         override fun onListeningError(message: String, shouldRestartWake: Boolean) {
             _partialTranscript.value = ""
             _rmsLevel.value = 0f
-            if (shouldRestartWake && settings.value.wakeWordEnabled) {
+            val isPermError = message.contains("permission", ignoreCase = true)
+            if (isPermError) {
+                _voiceState.value = VoiceListenState.Error(message)
+            } else if (shouldRestartWake && settings.value.wakeWordEnabled) {
                 _voiceState.value = VoiceListenState.WakeListening
-                scheduleVoiceRestart(350L, wakeMode = true)
+                scheduleVoiceRestart(900L, wakeMode = true)
             } else if (settings.value.wakeWordEnabled && !awaitingCommandAfterWake) {
-                // After an active command times out with no speech, return smoothly to passive wake listening
+                // Return smoothly to passive wake listening with a safe settle delay
                 _voiceState.value = VoiceListenState.WakeListening
-                scheduleVoiceRestart(350L, wakeMode = true)
+                scheduleVoiceRestart(900L, wakeMode = true)
             } else {
                 _voiceState.value = VoiceListenState.Error(message)
             }
@@ -296,17 +299,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         override fun onSpeakingStateChanged(speaking: Boolean) {
             if (speaking) {
                 bargeInActive = false
+                // Do NOT open SpeechRecognizer while TTS is playing — on Android/ColorOS it kills TTS
+                // audio routing and causes Goldy's own speaker output to interrupt itself!
+                cancelVoiceRestart()
                 _voiceState.value = VoiceListenState.Speaking
-                // Keep a wake-word ear open while Goldy speaks so user can interrupt hands-free
-                if (settings.value.wakeWordEnabled) {
-                    wakeDuringSpeechRunnable = Runnable {
-                        wakeDuringSpeechRunnable = null
-                        if (_voiceState.value is VoiceListenState.Speaking) {
-                            voiceController?.startListening(settings.value.language, wakeMode = true)
-                        }
-                    }
-                    wakeDuringSpeechRunnable?.let { mainHandler.postDelayed(it, 240L) }
-                }
             } else {
                 _speakingMessageId.value = null
                 if (bargeInActive) {
@@ -317,10 +313,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 if (awaitingCommandAfterWake) {
                     awaitingCommandAfterWake = false
                     _voiceState.value = VoiceListenState.ActiveListening
-                    scheduleVoiceRestart(120L, wakeMode = false)
+                    scheduleVoiceRestart(420L, wakeMode = false)
                 } else if (settings.value.wakeWordEnabled) {
                     _voiceState.value = VoiceListenState.WakeListening
-                    scheduleVoiceRestart(180L, wakeMode = true)
+                    scheduleVoiceRestart(480L, wakeMode = true)
                 } else {
                     _voiceState.value = VoiceListenState.Idle
                 }
