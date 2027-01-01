@@ -1033,7 +1033,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshUltraPack() {
-        ultraPackInfo.value = UltraPackManager.info(context)
+        _ultraPackInfo.value = UltraPackManager.info(context)
     }
 
     fun downloadUltraPack() {
@@ -1042,13 +1042,13 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 context = context,
                 url = UltraPackManager.defaultDownloadUrl
             ) { progress ->
-                ultraPackProgress.value = progress
+                _ultraPackProgress.value = progress
             }.onSuccess { info ->
-                ultraPackInfo.value = info
-                ultraPackProgress.value = null
+                _ultraPackInfo.value = info
+                _ultraPackProgress.value = null
                 showToast("Ultra Pack installed (v${info.version})")
             }.onFailure { e ->
-                ultraPackProgress.value = null
+                _ultraPackProgress.value = null
                 showToast("Ultra Pack download failed: ${e.message}")
             }
         }
@@ -1057,7 +1057,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     fun attachUltraPack(uri: Uri) {
         viewModelScope.launch {
             UltraPackManager.attachFromUri(context, uri).onSuccess { info ->
-                ultraPackInfo.value = info
+                _ultraPackInfo.value = info
                 showToast("Ultra Pack attached (v${info.version})")
             }.onFailure { e ->
                 showToast("Ultra Pack import failed: ${e.message}")

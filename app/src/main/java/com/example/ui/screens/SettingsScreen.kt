@@ -371,7 +371,7 @@ fun SettingsScreen(
                         Button(onClick = onDownloadUltraPack) {
                             Text("Download (~1 MB)")
                         }
-                        Button(onClick = { ultraPackPicker.launch(ActivityResultContracts.OpenDocument()) }) {
+                        Button(onClick = { ultraPackPicker.launch() }) {
                             Text("Attach .zip")
                         }
                         IconButton(onClick = onRefreshUltraPack) {

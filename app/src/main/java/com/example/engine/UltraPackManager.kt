@@ -5,7 +5,7 @@ import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -73,20 +73,17 @@ object UltraPackManager {
 
     private fun extractZip(zipFile: File, root: File) {
         root.mkdirs()
-        ZipInputStream(zipFile.inputStream()).use { zis ->
-            while (zis.hasNextEntry()) {
-                val entry = zis.nextEntry()
+        ZipFile(zipFile).use { zf ->
+            for (entry in zf.entries()) {
                 val target = safeTarget(root, entry.name) ?: throw IllegalArgumentException("Unsafe zip path: ${entry.name}")
                 if (entry.isDirectory) {
                     target.mkdirs()
-                    zis.closeEntry()
                     continue
                 }
                 target.parentFile?.mkdirs()
-                target.outputStream().use { out ->
-                    zis.copyTo(out)
+                zf.getInputStream(entry).use { input ->
+                    target.outputStream().use { output -> input.copyTo(output) }
                 }
-                zis.closeEntry()
             }
         }
     }
@@ -133,8 +130,9 @@ object UltraPackManager {
     suspend fun attachFromUri(context: Context, uri: Uri): Result<UltraPackInfo> = withContext(Dispatchers.IO) {
         try {
             val file = File(context.cacheDir, "Goldy-UltraPack-attach.zip")
-            context.contentResolver.openInputStream(uri).use { input ->
-                file.outputStream().use { output -> input.copyTo(output) }
+            val input = context.contentResolver.openInputStream(uri) ?: throw IllegalStateException("Could not open input stream")
+            input.use { src ->
+                file.outputStream().use { output -> src.copyTo(output) }
             }
             installFromFile(context, file)
         } catch (e: Exception) {

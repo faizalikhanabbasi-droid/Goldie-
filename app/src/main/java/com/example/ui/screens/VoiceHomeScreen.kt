@@ -890,7 +890,7 @@ fun VoiceHomeScreen(
                     }
                 )
                 AttachOptionRow(
-                    icon = Icons.Default.VideoLibrary,
+                    icon = Icons.Default.Videocam,
                     title = "Video Studio",
                     subtitle = "Real video edit: trim, speed, cinematic grades + Gemini edit plan",
                     accent = GoldAccent,

@@ -10,11 +10,13 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.provider.MediaScannerConnection
+import android.media.MediaScannerConnection
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.MimeTypes
 import androidx.media3.effect.Brightness
 import androidx.media3.effect.Contrast
@@ -191,7 +193,11 @@ object VideoStudioEngine {
             val item = itemBuilder.build()
 
             val editedBuilder = EditedMediaItem.Builder(item)
-            editedBuilder.setSpeed(options.speed)
+            val speedProvider = object : SpeedProvider {
+                override fun getSpeed(timeUs: Long): Float = options.speed
+                override fun getNextSpeedChangeTimeUs(timeUs: Long): Long = C.TIME_UNSET
+            }
+            editedBuilder.setSpeed(speedProvider)
             if (options.mute) editedBuilder.setRemoveAudio(true)
             val effects = gradeEffects(options.grade)
             if (effects.isNotEmpty()) {
@@ -243,8 +249,9 @@ object VideoStudioEngine {
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
                     ?: throw IllegalStateException("Could not create MediaStore video URI")
-                resolver.openOutputStream(uri).use { out ->
-                    file.inputStream().use { src -> src.copyTo(out) }
+                val out = resolver.openOutputStream(uri) ?: throw IllegalStateException("Could not open output stream")
+                file.inputStream().use { src ->
+                    out.use { output -> src.copyTo(output) }
                 }
                 val update = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
                 resolver.update(uri, update, null, null)

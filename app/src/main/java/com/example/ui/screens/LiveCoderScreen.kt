@@ -338,7 +338,7 @@ fun LiveCoderScreen(
                         onClick = onExportZip,
                         modifier = Modifier.testTag("live_coder_export_zip_button")
                     ) {
-                        Icon(Icons.Default.Archive, contentDescription = "Export project ZIP (Zomato/Amazon class)", tint = GoldAccent)
+                        Icon(Icons.Default.Save, contentDescription = "Export project ZIP (Zomato/Amazon class)", tint = GoldAccent)
                     }
                     IconButton(
                         onClick = { onOpenFullscreen(state.prompt.ifBlank { "Live IDE Site" }, state.htmlCode) },
