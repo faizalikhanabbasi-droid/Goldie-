@@ -1,0 +1,8 @@
+{
+ "id": "anime",
+ "label": "Anime Cel",
+ "saturation": 1.5,
+ "contrast": 0.2,
+ "warm": false,
+ "posterizeLevels": 4
+}

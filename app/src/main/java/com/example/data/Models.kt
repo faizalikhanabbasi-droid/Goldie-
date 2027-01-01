@@ -68,6 +68,7 @@ sealed interface SubScreen {
     data object ApkConverter : SubScreen
     data object StyleRemix : SubScreen
     data class ThreeDStudio(val initialPrompt: String = "") : SubScreen
+    data object VideoStudio : SubScreen
     data class WebAppPlayer(val title: String, val htmlContent: String) : SubScreen
     data class ProjectViewer(val projectId: Long) : SubScreen
 }

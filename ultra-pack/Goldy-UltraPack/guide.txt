@@ -1,0 +1,18 @@
+Goldy Ultra Pack
+===============
+
+This pack adds extra content to the Goldy app:
+
+1. 3d_models/*.obj - 3D models you can open in Blender / Unity / SketchUp.
+2. app_blueprints/*.json - extra app ideas (use in App Maker / Live Coder).
+3. style_presets/*.json - anime / Studio Ghibli / cyber / noir / watercolor / retro style params.
+4. video_presets.json - ready-to-use video edit recipes (trim, speed, grade, mute).
+
+How to attach:
+- Settings -> Goldy Ultra Pack -> "Attach .zip", pick this file (Goldy-UltraPack-v1.6.0.zip), OR
+- Settings -> Goldy Ultra Pack -> "Download" to fetch it from GitHub Releases automatically.
+
+Once attached, the app shows the pack info and counts in Settings.
+
+Real offline AI brain (1GB: quantized LLM + neural Hindi/Hinglish TTS) is a separate
+build; this content pack is ready now.

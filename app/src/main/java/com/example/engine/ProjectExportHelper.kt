@@ -52,6 +52,18 @@ object ProjectExportHelper {
         return file
     }
 
+    fun shareFileIntent(context: Context, file: File, mimeType: String): Intent {
+        val uri: Uri = FileProvider.getUriForFile(context, authority(context), file)
+        return Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    fun shareZip(context: Context, file: File): Intent =
+        shareFileIntent(context, file, "application/zip")
+
     fun openHtmlInBrowser(context: Context, title: String, html: String): Result<String> {
         return runCatching {
             val file = writeHtmlFile(context, title, html)

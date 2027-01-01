@@ -1,0 +1,6 @@
+{
+ "id": "study_notes",
+ "name": "Study Notes",
+ "prompt": "Build a study notes app with folders, add/edit/delete notes, search, dark theme, localStorage persistence",
+ "category": "extra-app"
+}

@@ -43,7 +43,12 @@ import com.example.engine.ConnectorExecutionResult
 import com.example.engine.ConnectorIntentEngine
 import com.example.engine.DataPackManager
 import com.example.engine.DataPackStatus
+import com.example.engine.FullStackProjectGenerator
 import com.example.engine.FreeImageGenerator
+import com.example.engine.ProjectExportHelper
+import com.example.engine.UltraPackInfo
+import com.example.engine.UltraPackManager
+import com.example.engine.VideoStudioEngine
 import com.example.engine.GeminiAiService
 import com.example.engine.GoldyFloatingOverlayService
 import com.example.engine.GoldyScreenService
@@ -64,6 +69,7 @@ import com.example.engine.SkydivePrompt
 import com.example.engine.SmartAppTemplates
 import com.example.engine.StudioBrainEngine
 import android.graphics.Bitmap
+import android.content.Intent
 import android.net.Uri
 import com.example.engine.AttachmentHelper
 import com.example.engine.AttachmentKind
@@ -74,6 +80,8 @@ import java.util.zip.ZipInputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -195,6 +203,12 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _styleRemixState = MutableStateFlow<AsyncResultState<Bitmap>>(AsyncResultState.Idle)
     val styleRemixState: StateFlow<AsyncResultState<Bitmap>> = _styleRemixState.asStateFlow()
+
+    // Ultra Pack (content pack: 3D models, app blueprints, style presets)
+    private val _ultraPackInfo = MutableStateFlow<UltraPackInfo?>(UltraPackManager.info(context))
+    val ultraPackInfo: StateFlow<UltraPackInfo?> = _ultraPackInfo.asStateFlow()
+    private val _ultraPackProgress = MutableStateFlow<Int?>(null)
+    val ultraPackProgress: StateFlow<Int?> = _ultraPackProgress.asStateFlow()
 
     // External Data Pack / OBB / Local Knowledge state
     private val _dataPackStatus = MutableStateFlow(DataPackStatus())
@@ -1018,10 +1032,89 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         _pendingAttachment.value = null
     }
 
+    fun refreshUltraPack() {
+        ultraPackInfo.value = UltraPackManager.info(context)
+    }
+
+    fun downloadUltraPack() {
+        viewModelScope.launch {
+            UltraPackManager.downloadAndInstall(
+                context = context,
+                url = UltraPackManager.defaultDownloadUrl
+            ) { progress ->
+                ultraPackProgress.value = progress
+            }.onSuccess { info ->
+                ultraPackInfo.value = info
+                ultraPackProgress.value = null
+                showToast("Ultra Pack installed (v${info.version})")
+            }.onFailure { e ->
+                ultraPackProgress.value = null
+                showToast("Ultra Pack download failed: ${e.message}")
+            }
+        }
+    }
+
+    fun attachUltraPack(uri: Uri) {
+        viewModelScope.launch {
+            UltraPackManager.attachFromUri(context, uri).onSuccess { info ->
+                ultraPackInfo.value = info
+                showToast("Ultra Pack attached (v${info.version})")
+            }.onFailure { e ->
+                showToast("Ultra Pack import failed: ${e.message}")
+            }
+        }
+    }
+
+    fun analyzeVideoInspiration(uri: Uri, cb: (Result<String>) -> Unit) {
+        viewModelScope.launch {
+            val frame = withContext(Dispatchers.IO) { VideoStudioEngine.extractFrame(context, uri, 1000) }
+            if (frame == null) {
+                cb(Result.failure(IllegalStateException("Could not extract a frame from the video.")))
+                return@launch
+            }
+            val prompt = buildString {
+                append("You are Goldy Vision Director. Analyze this real video frame and give a short edit plan: ")
+                append("(1) suggested style/grade (Ghibli / anime / cinematic / vivid), ")
+                append("(2) suggested trim start/end in seconds, ")
+                append("(3) suggested playback speed, ")
+                append("(4) suggested mute flag, ")
+                append("(5) a catchy Hinglish caption for the result. Reply in short bullet points.")
+            }
+            val result = geminiService.describeImage(prompt, frame)
+            cb(result)
+        }
+    }
+
+    fun exportCurrentProjectZip() {
+        val prompt = _liveCoderState.value.prompt.ifBlank { "Goldy App" }
+        viewModelScope.launch {
+            val project = FullStackProjectGenerator.generate(prompt, settings.value.userName)
+            val file = FullStackProjectGenerator.writeProjectZip(context, project)
+            val intent = ProjectExportHelper.shareZip(context, file)
+            val chooser = Intent.createChooser(intent, "Export project ZIP")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(chooser)
+        }
+    }
+
     fun generateStyleRemix(sourceBitmap: Bitmap?, stylePreset: String, customPrompt: String) {
         viewModelScope.launch {
             _styleRemixState.value = AsyncResultState.Loading
             if (sourceBitmap != null) {
+                val lower = stylePreset.lowercase()
+                val wantsCloudArt = lower.contains("ghibli") || lower.contains("anime") ||
+                    lower.contains("cartoon") || lower.contains("cel")
+                if (wantsCloudArt && geminiService.hasApiKey()) {
+                    val cloudPrompt = buildString {
+                        append("Restyle this photo in the $stylePreset style, Studio Ghibli / anime key visual look")
+                        if (customPrompt.isNotBlank()) append(": ${customPrompt.trim()}")
+                    }
+                    val cloud = geminiService.editPhotoWithCloud(cloudPrompt, sourceBitmap)
+                    if (cloud.isSuccess) {
+                        _styleRemixState.value = AsyncResultState.Success(cloud.getOrThrow())
+                        return@launch
+                    }
+                }
                 val styled = runCatching { FreeImageGenerator.applyArtisticStyle(sourceBitmap, stylePreset) }
                 styled.onSuccess { bmp ->
                     _styleRemixState.value = AsyncResultState.Success(bmp)
@@ -2726,6 +2819,11 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 if (!aiSuccess) {
                     val offlineHtml = if (existingHtml != null) {
                         SmartAppTemplates.applyLiveEdit(existingHtml, prompt)
+                    } else if (FullStackProjectGenerator.matches(prompt)) {
+                        FullStackProjectGenerator.generate(
+                            prompt = prompt,
+                            userName = cfg.userName
+                        ).standaloneHtml
                     } else {
                         SmartAppTemplates.generate(
                             prompt = prompt,

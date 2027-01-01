@@ -118,6 +118,7 @@ import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SkillsScreen
 import com.example.ui.screens.StyleRemixScreen
 import com.example.ui.screens.ThreeDStudioScreen
+import com.example.ui.screens.VideoStudioScreen
 import com.example.ui.screens.VoiceHomeScreen
 import com.example.ui.screens.WebAppPlayerScreen
 import com.example.ui.screens.WebsiteMakerScreen
@@ -225,6 +226,8 @@ fun GoldyApp(
     val adaptiveAgentState by vm.adaptiveAgentState.collectAsStateWithLifecycle()
     val phoneUseState by vm.phoneUseState.collectAsStateWithLifecycle()
     val liveCoderState by vm.liveCoderState.collectAsStateWithLifecycle()
+    val ultraPackInfo by vm.ultraPackInfo.collectAsStateWithLifecycle()
+    val ultraPackProgress by vm.ultraPackProgress.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -484,6 +487,11 @@ fun GoldyApp(
                                 onBack = vm::closeSubScreen,
                                 onShowToast = vm::showToast
                             )
+                            activeSub is SubScreen.VideoStudio -> VideoStudioScreen(
+                                onBack = vm::closeSubScreen,
+                                onShowToast = vm::showToast,
+                                onAnalyzeVideo = vm::analyzeVideoInspiration
+                            )
                             activeSub is SubScreen.ThreeDStudio -> ThreeDStudioScreen(
                                 initialPrompt = activeSub.initialPrompt,
                                 onSaveProject = vm::saveThreeDProject,
@@ -577,6 +585,7 @@ fun GoldyApp(
                                     }
                                 },
                                 onSaveProject = vm::saveLiveCoderProject,
+                                onExportZip = vm::exportCurrentProjectZip,
                                 onOpenFullscreen = { title, html ->
                                     vm.openSubScreen(SubScreen.WebAppPlayer(title, html))
                                 },
@@ -644,6 +653,7 @@ fun GoldyApp(
                                 onOpenCodingStudio = { vm.openSubScreen(SubScreen.CodingAssistant) },
                                 onOpenStyleRemix = { vm.openSubScreen(SubScreen.StyleRemix) },
                                 onOpenThreeDStudio = { vm.openSubScreen(SubScreen.ThreeDStudio()) },
+                                onOpenVideoStudio = { vm.openSubScreen(SubScreen.VideoStudio) },
                                 imeVisible = imeVisible,
                                 onSubmitCommand = vm::submitCommand,
                                 onCycleLanguage = {
@@ -769,6 +779,11 @@ fun GoldyApp(
                                 onOpenDefaultAssistantSettings = vm::openDefaultAssistantSettings,
                                 onOpenSmartLockSettings = vm::openSmartLockSettings,
                                 dataPackStatus = dataPackStatus,
+                                ultraPackInfo = ultraPackInfo,
+                                ultraPackProgress = ultraPackProgress,
+                                onDownloadUltraPack = vm::downloadUltraPack,
+                                onAttachUltraPack = vm::attachUltraPack,
+                                onRefreshUltraPack = vm::refreshUltraPack,
                                 onConnectDataPack = vm::connectDataPack,
                                 onReverifyDataPack = vm::reverifyDataPack,
                                 onDisconnectDataPack = vm::disconnectDataPack,

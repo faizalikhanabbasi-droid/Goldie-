@@ -1,0 +1,6 @@
+{
+ "id": "travel_planner",
+ "name": "Travel Planner",
+ "prompt": "Build a travel planner app with trip cards, days, budget per day, destinations list, dark theme",
+ "category": "extra-app"
+}

@@ -144,6 +144,9 @@ object ThreeDModelGenerator {
     <button id="btnZoomIn">+</button>
     <button id="btnZoomOut">−</button>
     <button id="btnReset">Reset</button>
+    <button id="btnToon">Anime</button>
+    <button id="btnAnim">Anim: Turntable</button>
+    <button id="btnRec">Clip</button>
     <button id="btnObj">Export .OBJ</button>
     <button class="swatch active" data-col="220,220,235" style="background:#dcdceb" title="Silver"></button>
     <button class="swatch" data-col="245,197,66" style="background:#f5c542" title="Gold"></button>
@@ -427,6 +430,11 @@ object ThreeDModelGenerator {
   let rotX = 0.42, rotY = -0.62, zoom = 1.0;
   let autoRotate = true, wireframe = false, showGrid = true;
   let baseColor = [220, 220, 235];
+  let toon = false;
+  let animMode = 0;
+  let animT = 0;
+  let recorder = null;
+  let recChunks = [];
 
   function updateInfo() {
     polyInfo.textContent = mesh.f.length + ' faces • ' + mesh.v.length + ' verts';
@@ -457,6 +465,12 @@ object ThreeDModelGenerator {
   btnAuto.onclick = () => { autoRotate = !autoRotate; btnAuto.classList.toggle('active', autoRotate); };
   btnWire.onclick = () => { wireframe = !wireframe; btnWire.classList.toggle('active', wireframe); };
   btnGrid.onclick = () => { showGrid = !showGrid; btnGrid.classList.toggle('active', showGrid); };
+  const btnToonB = document.getElementById('btnToon');
+  const btnAnimB = document.getElementById('btnAnim');
+  const btnRecB = document.getElementById('btnRec');
+  btnToonB.onclick = () => { toon = !toon; btnToonB.textContent = toon ? 'Anime ✓' : 'Anime'; btnToonB.classList.toggle('active', toon); };
+  btnAnimB.onclick = () => { animMode = (animMode + 1) % 3; btnAnimB.textContent = 'Anim: ' + ['Turntable','Bounce','Float'][animMode]; };
+  btnRecB.onclick = startClip;
   document.getElementById('btnZoomIn').onclick = () => { zoom = Math.min(2.6, zoom + 0.18); };
   document.getElementById('btnZoomOut').onclick = () => { zoom = Math.max(0.45, zoom - 0.18); };
   document.getElementById('btnReset').onclick = () => { rotX = 0.42; rotY = -0.62; zoom = 1.0; };
@@ -467,6 +481,48 @@ object ThreeDModelGenerator {
       sw.classList.add('active');
     };
   });
+
+  // 6-second clip recording via canvas.captureStream + MediaRecorder -> WebView bridge
+  function startClip() {
+    if (!window.HTMLCanvasElement || !HTMLCanvasElement.prototype.captureStream) {
+      toast.textContent = 'Clip recording not supported in this WebView';
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 2500);
+      return;
+    }
+    try {
+      const stream = canvas.captureStream(30);
+      const mime = (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('video/webm;codecs=vp9')) ? 'video/webm;codecs=vp9' : 'video/webm';
+      recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6000000 });
+      recChunks = [];
+      recorder.ondataavailable = e => { if (e.data && e.data.size > 0) recChunks.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(recChunks, { type: 'video/webm' });
+        const fr = new FileReader();
+        fr.onload = () => {
+          const b64 = String(fr.result).split(',')[1];
+          if (window.GoldyBridge && GoldyBridge.onClip) { GoldyBridge.onClip(b64); }
+          else {
+            toast.textContent = 'Clip ready (' + Math.round(blob.size / 1024) + ' KB) - open in browser to save';
+            toast.classList.add('show');
+            setTimeout(() => toast.classList.remove('show'), 2500);
+          }
+        };
+        fr.readAsDataURL(blob);
+      };
+      recorder.start(250);
+      btnRecB.textContent = 'Recording...';
+      btnRecB.classList.add('active');
+      toast.textContent = 'Recording 6s clip...';
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 2500);
+      setTimeout(() => { if (recorder && recorder.state === 'recording') recorder.stop(); }, 6000);
+    } catch (e) {
+      toast.textContent = 'Clip recording failed';
+      toast.classList.add('show');
+      setTimeout(() => toast.classList.remove('show'), 2500);
+    }
+  }
 
   // OBJ export
   function buildObj() {
@@ -535,8 +591,17 @@ object ThreeDModelGenerator {
 
   function render() {
     ctx.clearRect(0, 0, W, H);
+    if (toon) {
+      const tgrad = ctx.createLinearGradient(0, 0, 0, H);
+      tgrad.addColorStop(0, '#bfe3ff');
+      tgrad.addColorStop(0.6, '#ffe9c4');
+      tgrad.addColorStop(1, '#0a0a10');
+      ctx.fillStyle = tgrad;
+      ctx.fillRect(0, 0, W, H);
+    }
     const fov = Math.min(W, H) * 0.95 * zoom;
     const dist = 5.4;
+    animT += 0.016;
     if (autoRotate) rotY += 0.0085;
     const cx = Math.cos(rotX), sx = Math.sin(rotX);
     const cy = Math.cos(rotY), sy = Math.sin(rotY);
@@ -556,7 +621,13 @@ object ThreeDModelGenerator {
       }
     }
 
-    const tv = mesh.v.map(p => rotate(p, cx, sx, cy, sy));
+    const mScale = 1.0, mY = 0.0;
+    if (animMode === 1) mY = Math.abs(Math.sin(animT * 2.1)) * 0.28;
+    else if (animMode === 2) mY = Math.sin(animT * 1.4) * 0.12;
+    const tv = mesh.v.map(p => {
+      let q = [p[0] * mScale, p[1] * mScale + mY, p[2] * mScale];
+      return rotate(q, cx, sx, cy, sy);
+    });
     const faces = [];
     for (const f of mesh.f) {
       const p0 = tv[f.idx[0]], p1 = tv[f.idx[1]], p2 = tv[f.idx[2]];
@@ -583,13 +654,17 @@ object ThreeDModelGenerator {
         ctx.stroke();
       } else {
         const col = f.tint || baseColor;
-        const r = Math.min(255, Math.round(col[0] * f.shade));
-        const g = Math.min(255, Math.round(col[1] * f.shade));
-        const b = Math.min(255, Math.round(col[2] * f.shade));
+        let band = f.shade;
+        if (toon) {
+          band = f.shade > 0.66 ? 1.0 : (f.shade > 0.4 ? 0.72 : 0.45);
+        }
+        const r = Math.min(255, Math.round(col[0] * band));
+        const g = Math.min(255, Math.round(col[1] * band));
+        const b = Math.min(255, Math.round(col[2] * band));
         ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-        ctx.lineWidth = 0.75;
+        ctx.strokeStyle = toon ? 'rgba(15,12,20,0.95)' : 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = toon ? 1.6 : 0.75;
         ctx.stroke();
       }
     }

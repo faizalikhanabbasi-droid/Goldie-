@@ -1,0 +1,12 @@
+{
+ "name": "Goldy Ultra Pack",
+ "version": "1.6.0",
+ "description": "Content pack: 3D OBJ models for Blender, extra app blueprints, style presets and video edit recipes",
+ "contents": [
+  "3d_models",
+  "app_blueprints",
+  "style_presets",
+  "video_presets.json",
+  "guide.txt"
+ ]
+}

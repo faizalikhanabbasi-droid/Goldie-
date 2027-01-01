@@ -1,0 +1,8 @@
+{
+ "id": "retro",
+ "label": "Retro",
+ "saturation": 0.8,
+ "contrast": -0.12,
+ "warm": false,
+ "posterizeLevels": 3
+}

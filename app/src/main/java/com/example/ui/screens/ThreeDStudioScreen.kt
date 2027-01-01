@@ -1,9 +1,14 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
+import android.content.Intent
+import android.util.Base64
 import android.view.MotionEvent
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -232,6 +237,31 @@ fun ThreeDStudioScreen(
                             }
                             false
                         }
+                        addJavascriptInterface(
+                            object {
+                                @JavascriptInterface
+                                fun onClip(base64Webm: String) {
+                                    val bytes = Base64.decode(base64Webm, Base64.DEFAULT)
+                                    val dir = File(ctx.cacheDir, "exports").apply { mkdirs() }
+                                    val f = File(dir, "Goldy_3D_Clip_${System.currentTimeMillis()}.webm")
+                                    f.writeBytes(bytes)
+                                    val uri = FileProvider.getUriForFile(
+                                        ctx,
+                                        "${ctx.packageName}.fileprovider",
+                                        f
+                                    )
+                                    val share = Intent.createChooser(
+                                        Intent(Intent.ACTION_SEND)
+                                            .setType("video/webm")
+                                            .putExtra(Intent.EXTRA_STREAM, uri)
+                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                                        "Share 3D clip"
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    ctx.startActivity(share)
+                                }
+                            },
+                            "GoldyBridge"
+                        )
                         loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
                         tag = htmlContent
                     }

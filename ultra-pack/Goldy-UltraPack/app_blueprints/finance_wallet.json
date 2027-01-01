@@ -1,0 +1,6 @@
+{
+ "id": "finance_wallet",
+ "name": "Finance Wallet",
+ "prompt": "Build a personal finance wallet app with balance, transactions, add income/expense, simple charts via CSS bars, dark theme",
+ "category": "extra-app"
+}

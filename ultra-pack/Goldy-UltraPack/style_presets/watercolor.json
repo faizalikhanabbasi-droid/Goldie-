@@ -1,0 +1,8 @@
+{
+ "id": "watercolor",
+ "label": "Watercolor",
+ "saturation": 1.0,
+ "contrast": 0.15,
+ "warm": true,
+ "posterizeLevels": 6
+}

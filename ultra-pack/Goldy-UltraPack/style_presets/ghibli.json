@@ -1,0 +1,8 @@
+{
+ "id": "ghibli",
+ "label": "Studio Ghibli",
+ "saturation": 1.18,
+ "contrast": 0.08,
+ "warm": true,
+ "posterizeLevels": 5
+}

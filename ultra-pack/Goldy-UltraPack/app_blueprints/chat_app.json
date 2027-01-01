@@ -1,0 +1,6 @@
+{
+ "id": "chat_app",
+ "name": "Chat App",
+ "prompt": "Build a local chat app UI with conversations, message bubbles, input, timestamps, dark theme, zero backend",
+ "category": "extra-app"
+}

@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.goldyassistant.krmfzp"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 6
+    versionName = "1.6.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -126,6 +126,9 @@ dependencies {
   implementation(libs.okhttp)
   // implementation(libs.play.services.location)
   implementation(libs.retrofit)
+  // Media3 Transformer + effects: real on-device video trim/speed/grade export (hardware codecs)
+  implementation("androidx.media3:media3-transformer:1.11.2")
+  implementation("androidx.media3:media3-effect:1.11.2")
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

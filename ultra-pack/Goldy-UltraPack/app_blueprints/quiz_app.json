@@ -1,0 +1,6 @@
+{
+ "id": "quiz_app",
+ "name": "Quiz App",
+ "prompt": "Build a daily quiz app with 10 questions, instant feedback, score tracking, retry, localStorage",
+ "category": "extra-app"
+}

@@ -107,6 +107,7 @@ fun LiveCoderScreen(
     onSetStylePreset: (String) -> Unit,
     onVoiceCommandClick: () -> Unit,
     onSaveProject: () -> Unit,
+    onExportZip: () -> Unit = {},
     onOpenFullscreen: (title: String, html: String) -> Unit,
     onShowToast: (String) -> Unit,
     onBack: () -> Unit,
@@ -332,6 +333,12 @@ fun LiveCoderScreen(
                         modifier = Modifier.testTag("live_coder_save_button")
                     ) {
                         Icon(Icons.Default.Save, contentDescription = "Save website", tint = EmeraldReady)
+                    }
+                    IconButton(
+                        onClick = onExportZip,
+                        modifier = Modifier.testTag("live_coder_export_zip_button")
+                    ) {
+                        Icon(Icons.Default.Archive, contentDescription = "Export project ZIP (Zomato/Amazon class)", tint = GoldAccent)
                     }
                     IconButton(
                         onClick = { onOpenFullscreen(state.prompt.ifBlank { "Live IDE Site" }, state.htmlCode) },

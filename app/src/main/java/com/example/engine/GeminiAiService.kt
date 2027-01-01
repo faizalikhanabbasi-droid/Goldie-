@@ -592,6 +592,30 @@ class GeminiAiService(private val context: Context) {
         }
     }
 
+    /** Vision analysis of a video frame / photo for inspiration and edit direction. */
+    suspend fun describeImage(prompt: String, bitmap: Bitmap): Result<String> {
+        if (!isCloudReady()) return Result.failure(missingCloudError())
+        return completeText(
+            systemInstruction = "You are Goldy Vision Director — a senior video editor, " +
+                "cinematographer and anime art director. Give concrete, executable edit plans " +
+                "in Hinglish-friendly simple English with exact timings, speed, grade and captions.",
+            prompt = prompt,
+            primaryModel = "gemini-3.5-flash-lite",
+            fallbackModel = "gemini-4-hydrogen",
+            primaryLevel = ThinkingLevel.LOW,
+            fallbackLevel = ThinkingLevel.MINIMAL,
+            maxTokens = 1400,
+            bitmap = bitmap,
+            timeoutMs = 35_000L
+        )
+    }
+
+    /** Real image-to-image edit through the direct API-key REST path (Ghibli/anime restyle). */
+    suspend fun editPhotoWithCloud(prompt: String, source: Bitmap): Result<Bitmap> {
+        if (!hasApiKey()) return Result.failure(IllegalStateException("Gemini API key not set."))
+        return restService.generateImage(prompt = prompt, inputBitmap = source, timeoutMs = 60_000L)
+    }
+
     suspend fun solveMathCalculation(
         expression: String,
         userName: String

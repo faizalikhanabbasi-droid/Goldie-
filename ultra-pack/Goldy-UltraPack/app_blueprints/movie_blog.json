@@ -1,0 +1,6 @@
+{
+ "id": "movie_blog",
+ "name": "Movie Blog",
+ "prompt": "Build a movie blog app with movie cards, search, ratings, detail pages, watchlist, dark theme, zero dependencies",
+ "category": "extra-app"
+}

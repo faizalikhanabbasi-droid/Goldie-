@@ -1,0 +1,8 @@
+{
+ "id": "noir",
+ "label": "Noir B/W",
+ "saturation": 0.0,
+ "contrast": 0.28,
+ "warm": false,
+ "posterizeLevels": 1
+}

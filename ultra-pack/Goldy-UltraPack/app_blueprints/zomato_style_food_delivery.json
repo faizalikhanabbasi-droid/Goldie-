@@ -1,0 +1,6 @@
+{
+ "id": "zomato_style_food_delivery",
+ "name": "Zomato Style Food Delivery",
+ "prompt": "Build a Zomato-style food delivery app with 6 restaurants, 23 dishes, cart, coupons (GOLDY50, FREEDEL), live order tracking, favourites, address & dark/light theme",
+ "category": "extra-app"
+}

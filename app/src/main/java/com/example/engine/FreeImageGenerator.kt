@@ -211,6 +211,11 @@ object FreeImageGenerator {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
         val lower = stylePreset.lowercase()
+        if (lower.contains("ghibli") || lower.contains("anime") ||
+            lower.contains("cartoon") || lower.contains("cel")
+        ) {
+            return applyAnimeStyle(source, ghibli = lower.contains("ghibli"))
+        }
         val matrix = ColorMatrix()
         when {
             lower.contains("noir") || lower.contains("mono") || lower.contains("sketch") || lower.contains("black") -> {
@@ -305,5 +310,121 @@ object FreeImageGenerator {
             }
         }
         return output
+    }
+
+    /**
+     * Real offline anime / Studio-Ghibli style transform:
+     * downscale → box-blurred grayscale → Sobel edge outlines → saturation boost →
+     * color posterization (cel bands) → warm Ghibli grade → dark ink edges.
+     */
+    fun applyAnimeStyle(source: Bitmap, ghibli: Boolean): Bitmap {
+        val maxDim = 1100
+        val scale = minOf(1f, maxDim.toFloat() / maxOf(source.width, source.height))
+        val w = (source.width * scale).toInt().coerceAtLeast(1)
+        val h = (source.height * scale).toInt().coerceAtLeast(1)
+        val scaled = if (scale < 0.999f) Bitmap.createScaledBitmap(source, w, h, true) else source
+
+        val px = IntArray(w * h)
+        scaled.getPixels(px, 0, w, 0, 0, w, h)
+
+        val gray = IntArray(w * h)
+        for (i in px.indices) {
+            val c = px[i]
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            gray[i] = (0.299f * r + 0.587f * g + 0.114f * b).toInt()
+        }
+        val blurred = boxBlurGray(gray, w, h, radius = 2)
+
+        // Sobel edges
+        val edge = BooleanArray(w * h)
+        val threshold = if (ghibli) 52 else 46
+        for (y in 1 until h - 1) {
+            val row = y * w
+            for (x in 1 until w - 1) {
+                val i = row + x
+                val tl = blurred[i - w - 1]; val t = blurred[i - w]; val tr = blurred[i - w + 1]
+                val l = blurred[i - 1]; val r = blurred[i + 1]
+                val bl = blurred[i + w - 1]; val b = blurred[i + w]; val br = blurred[i + w + 1]
+                val gx = -tl - 2 * l - bl + tr + 2 * r + br
+                val gy = -tl - 2 * t - tr + bl + 2 * b + br
+                val mag = kotlin.math.sqrt((gx * gx + gy * gy).toFloat())
+                if (mag > threshold) edge[i] = true
+            }
+        }
+
+        val levels = if (ghibli) 5 else 4
+        val sat = if (ghibli) 1.22f else 1.55f
+        val invBand = 255f / (levels - 1)
+        for (i in px.indices) {
+            val c = px[i]
+            var r = ((c shr 16) and 0xFF).toFloat()
+            var g = ((c shr 8) and 0xFF).toFloat()
+            var b = (c and 0xFF).toFloat()
+
+            // Saturation around luminance
+            val lum = 0.299f * r + 0.587f * g + 0.114f * b
+            r = lum + (r - lum) * sat
+            g = lum + (g - lum) * sat
+            b = lum + (b - lum) * sat
+
+            if (ghibli) {
+                // Warm sunlit highlights, slightly lifted soft shadows, gentle green balance
+                r = r * 1.05f + 7f
+                g = g * 1.02f + 5f
+                b = b * 0.92f - 3f
+            } else {
+                r = r * 1.04f + 2f
+                g = g * 1.03f + 2f
+                b = b * 1.08f + 4f
+            }
+
+            // Cel posterize
+            r = (r.coerceIn(0f, 255f) / 255f * (levels - 1)).toInt() * invBand
+            g = (g.coerceIn(0f, 255f) / 255f * (levels - 1)).toInt() * invBand
+            b = (b.coerceIn(0f, 255f) / 255f * (levels - 1)).toInt() * invBand
+
+            if (edge[i]) {
+                // Ink outline — dark indigo rather than pure black for a hand-drawn feel
+                r = r * 0.16f + 22f
+                g = g * 0.16f + 18f
+                b = b * 0.20f + 34f
+            }
+            px[i] = (0xFF shl 24) or
+                (r.toInt().coerceIn(0, 255) shl 16) or
+                (g.toInt().coerceIn(0, 255) shl 8) or
+                b.toInt().coerceIn(0, 255)
+        }
+
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(px, 0, w, 0, 0, w, h)
+        if (scaled !== source) scaled.recycle()
+        return out
+    }
+
+    private fun boxBlurGray(src: IntArray, w: Int, h: Int, radius: Int): IntArray {
+        val tmp = IntArray(src.size)
+        val out = IntArray(src.size)
+        val win = radius * 2 + 1
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var sum = 0
+                for (dx in x - radius until x + radius + 1) {
+                    if (dx in 0 until w) sum += src[y * w + dx]
+                }
+                tmp[y * w + x] = sum / win
+            }
+        }
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                var sum = 0
+                for (dy in y - radius until y + radius + 1) {
+                    if (dy in 0 until h) sum += tmp[dy * w + x]
+                }
+                out[y * w + x] = sum / win
+            }
+        }
+        return out
     }
 }

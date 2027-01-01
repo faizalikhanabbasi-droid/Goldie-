@@ -81,6 +81,7 @@ import kotlinx.coroutines.withContext
 
 private val STYLE_PRESETS = listOf(
     "Gothic Noir",
+    "Studio Ghibli",
     "Anime Art",
     "Cyberpunk Neon",
     "Oil Painting",

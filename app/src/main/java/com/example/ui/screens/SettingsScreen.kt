@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
+import com.example.engine.UltraPackInfo
+import com.example.engine.UltraPackManager
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
@@ -106,6 +108,11 @@ fun SettingsScreen(
     onOpenDefaultAssistantSettings: () -> Unit = {},
     onOpenSmartLockSettings: () -> Unit = {},
     dataPackStatus: DataPackStatus = DataPackStatus(),
+    ultraPackInfo: UltraPackInfo? = null,
+    ultraPackProgress: Int? = null,
+    onDownloadUltraPack: () -> Unit = {},
+    onAttachUltraPack: (Uri) -> Unit = {},
+    onRefreshUltraPack: () -> Unit = {},
     onConnectDataPack: (Uri) -> Unit = {},
     onReverifyDataPack: () -> Unit = {},
     onDisconnectDataPack: () -> Unit = {},
@@ -121,6 +128,13 @@ fun SettingsScreen(
     ) { uri: Uri? ->
         if (uri != null) {
             onConnectDataPack(uri)
+        }
+    }
+    val ultraPackPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            onAttachUltraPack(uri)
         }
     }
 
@@ -317,6 +331,56 @@ fun SettingsScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = "Get a free key at aistudio.google.com/apikey — no credit card needed. Cloud features activate instantly after saving.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Goldy Ultra Pack — downloadable / attachable content pack
+            item(key = "ultra_pack") {
+                SettingsSectionCard(title = "Goldy Ultra Pack", icon = Icons.Default.FolderOpen) {
+                    val info = ultraPackInfo
+                    Text(
+                        text = if (info == null || !info.installed) {
+                            "Not attached. Download the content pack (3D models, app blueprints, style presets, video presets) or attach a .zip from your phone."
+                        } else {
+                            "Installed v${info.version} • ${info.totalFiles} files • ${info.modelCount} 3D models • ${info.blueprintCount} blueprints • ${info.styleCount} styles"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (ultraPackProgress != null && ultraPackProgress!! > 0 && ultraPackProgress!! < 100) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (ultraPackProgress != null) "Downloading… ${ultraPackProgress}%" else "Ready",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onDownloadUltraPack) {
+                            Text("Download (~1 MB)")
+                        }
+                        Button(onClick = { ultraPackPicker.launch(ActivityResultContracts.OpenDocument()) }) {
+                            Text("Attach .zip")
+                        }
+                        IconButton(onClick = onRefreshUltraPack) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh Ultra Pack info")
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Pack contents: 3d_models/*.obj (open in Blender), app_blueprints/*.json (extra app ideas), style_presets/*.json (anime/Ghibli/cyber styles), video_presets.json (edit recipes).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

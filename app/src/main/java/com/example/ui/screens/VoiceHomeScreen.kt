@@ -138,6 +138,7 @@ fun VoiceHomeScreen(
     onOpenCodingStudio: () -> Unit = {},
     onOpenStyleRemix: () -> Unit = {},
     onOpenThreeDStudio: () -> Unit = {},
+    onOpenVideoStudio: () -> Unit = {},
     imeVisible: Boolean = false,
     onSubmitCommand: (String) -> Unit,
     onCycleLanguage: () -> Unit,
@@ -886,6 +887,17 @@ fun VoiceHomeScreen(
                     onClick = {
                         showAttachSheet = false
                         onOpenThreeDStudio()
+                    }
+                )
+                AttachOptionRow(
+                    icon = Icons.Default.VideoLibrary,
+                    title = "Video Studio",
+                    subtitle = "Real video edit: trim, speed, cinematic grades + Gemini edit plan",
+                    accent = GoldAccent,
+                    tag = "attach_option_video_studio",
+                    onClick = {
+                        showAttachSheet = false
+                        onOpenVideoStudio()
                     }
                 )
                 AttachOptionRow(

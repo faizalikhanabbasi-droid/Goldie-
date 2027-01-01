@@ -1,0 +1,6 @@
+{
+ "id": "amazon_style_ecommerce",
+ "name": "Amazon Style Ecommerce",
+ "prompt": "Build an Amazon-style marketplace with 16 products across 5 categories, search/filter/sort, product detail modals, wishlist, cart, promo codes (GOLDY200, FIRST100), seller console, order history",
+ "category": "extra-app"
+}

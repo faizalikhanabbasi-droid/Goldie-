@@ -1,0 +1,6 @@
+{
+ "id": "music_party",
+ "name": "Music Party",
+ "prompt": "Build a music party app with playlists, song cards, play count, mood filters, dark/light theme",
+ "category": "extra-app"
+}

@@ -1,0 +1,6 @@
+{
+ "id": "habit_tracker",
+ "name": "Habit Tracker",
+ "prompt": "Build a habit tracker app with streaks, daily check-ins, motivational quotes, localStorage persistence, stats view",
+ "category": "extra-app"
+}
