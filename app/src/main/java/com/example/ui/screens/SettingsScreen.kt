@@ -21,12 +21,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.net.Uri
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Person
@@ -89,6 +91,10 @@ fun SettingsScreen(
     onTestVoice: () -> Unit,
     onOpenSystemTtsSettings: () -> Unit = {},
     isScreenAccessEnabled: Boolean = false,
+    canDrawOverlay: Boolean = false,
+    onToggleFloatingOverlay: (Boolean) -> Unit = {},
+    onOpenOverlayPermission: () -> Unit = {},
+    onToggleAutoAnswerCalls: (Boolean) -> Unit = {},
     onOpenAccessibilitySettings: () -> Unit = {},
     onOpenDefaultAssistantSettings: () -> Unit = {},
     onOpenSmartLockSettings: () -> Unit = {},
@@ -477,6 +483,69 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            // Liquid Glass Floating Bubble Overlay & Auto-Answer Calls
+            item(key = "liquid_overlay_and_calls") {
+                SettingsSectionCard(title = "Liquid Glass Overlay & Auto-Call", icon = Icons.Default.Layers) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Liquid Glass Floating Orb", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Gemini-style draggable home screen orb with Screen Share, auto-type, Instagram & CapCut launch",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.floatingOverlayEnabled && canDrawOverlay,
+                            onCheckedChange = onToggleFloatingOverlay,
+                            colors = SwitchDefaults.colors(checkedThumbColor = PureBlack, checkedTrackColor = GoldAccent),
+                            modifier = Modifier.testTag("floating_overlay_switch")
+                        )
+                    }
+                    if (!canDrawOverlay) {
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = onOpenOverlayPermission,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("grant_overlay_permission_button")
+                        ) {
+                            Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Allow Display Over Other Apps")
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Call, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Auto-Answer Incoming Calls", style = MaterialTheme.typography.titleSmall)
+                            }
+                            Text(
+                                text = "Automatically attend ringing calls and send you a high-priority alert notification",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = settings.autoAnswerCalls,
+                            onCheckedChange = onToggleAutoAnswerCalls,
+                            colors = SwitchDefaults.colors(checkedThumbColor = PureBlack, checkedTrackColor = GoldAccent),
+                            modifier = Modifier.testTag("auto_answer_calls_switch")
+                        )
+                    }
                 }
             }
 

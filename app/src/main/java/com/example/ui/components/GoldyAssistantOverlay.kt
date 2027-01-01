@@ -21,6 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -262,9 +265,10 @@ fun GoldyAssistantOverlay(
                                         text = replyText,
                                         style = MaterialTheme.typography.bodyLarge,
                                         color = PureWhite,
-                                        maxLines = 4,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(max = 180.dp)
+                                            .verticalScroll(rememberScrollState())
                                     )
                                     if (latestGoldyMessage != null && streamingReply.isNullOrBlank()) {
                                         IconButton(

@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.StopCircle
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.Web
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.DeleteSweep
@@ -85,6 +86,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -135,6 +137,8 @@ fun VoiceHomeScreen(
     onOpenApkConverter: () -> Unit = {},
     onOpenCodingStudio: () -> Unit = {},
     onOpenStyleRemix: () -> Unit = {},
+    onOpenThreeDStudio: () -> Unit = {},
+    imeVisible: Boolean = false,
     onSubmitCommand: (String) -> Unit,
     onCycleLanguage: () -> Unit,
     onToggleEngineMode: () -> Unit,
@@ -165,7 +169,7 @@ fun VoiceHomeScreen(
         if (uri != null) onAttachUri(uri, AttachmentKind.FILE)
     }
 
-    LaunchedEffect(messages.size, streamingReply, voiceState) {
+    LaunchedEffect(messages.size, streamingReply, voiceState, imeVisible) {
         val total = listState.layoutInfo.totalItemsCount
         if (total > 0) {
             listState.animateScrollToItem(total - 1)
@@ -188,6 +192,7 @@ fun VoiceHomeScreen(
     val quickChips = remember(settings.language) {
         when (settings.language) {
             AssistantLanguage.HINDI -> listOf(
+                Triple("3D Model", Icons.Default.ViewInAr, "3d model banao"),
                 Triple("AI Coder", Icons.Default.Code, "coding studio"),
                 Triple("कैसे हो?", Icons.Default.GraphicEq, "कैसे हो"),
                 Triple("दिन कैसा रहा?", Icons.Default.GraphicEq, "आज का दिन कैसा रहा"),
@@ -199,6 +204,7 @@ fun VoiceHomeScreen(
                 Triple("App Maker", Icons.Default.Build, "app maker")
             )
             AssistantLanguage.HINGLISH -> listOf(
+                Triple("3D Model", Icons.Default.ViewInAr, "3d model banao"),
                 Triple("AI Coder", Icons.Default.Code, "coding studio"),
                 Triple("Kaise ho?", Icons.Default.GraphicEq, "kaise ho"),
                 Triple("Din kaisa tha?", Icons.Default.GraphicEq, "aaj ka din kaisa raha"),
@@ -210,6 +216,7 @@ fun VoiceHomeScreen(
                 Triple("App Banao", Icons.Default.Build, "app maker")
             )
             AssistantLanguage.ENGLISH -> listOf(
+                Triple("3D Model", Icons.Default.ViewInAr, "3d model"),
                 Triple("AI Coder", Icons.Default.Code, "coding studio"),
                 Triple("How are you?", Icons.Default.GraphicEq, "how are you"),
                 Triple("How was your day?", Icons.Default.GraphicEq, "how was your day"),
@@ -242,27 +249,31 @@ fun VoiceHomeScreen(
                 .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter)
         ) {
-            // Top bar with pure black & white G brand mark + mode/language controls
+            // Top bar with pure black & white G brand mark + sleek single-line Liquid Glass controls
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                GoldyLogoMark(size = 38.dp, cornerRadius = 11.dp)
-                Spacer(Modifier.width(10.dp))
+                GoldyLogoMark(size = 36.dp, cornerRadius = 11.dp)
+                Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Goldy",
-                        style = MaterialTheme.typography.headlineMedium.copy(
+                        style = MaterialTheme.typography.titleLarge.copy(
                             fontFamily = GothicDisplayFontFamily
                         ),
-                        color = MaterialTheme.colorScheme.onBackground
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "For ${settings.userName} • Created by Faiz",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = GoldAccent
+                        text = "By Faiz • For ${settings.userName}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = GoldAccent.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -270,52 +281,58 @@ fun VoiceHomeScreen(
                 Surface(
                     onClick = onToggleEngineMode,
                     shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.testTag("engine_mode_toggle")
+                    color = Color(0xFF161820),
+                    modifier = Modifier
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                        .testTag("engine_mode_toggle")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.OfflineBolt,
                             contentDescription = "AI Engine Mode",
                             tint = if (settings.engineMode == EngineMode.OFFLINE_ONLY) EmeraldReady else SkyInfo,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(3.dp))
                         Text(
-                            text = if (settings.engineMode == EngineMode.OFFLINE_ONLY) "Offline" else "Hybrid",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            text = if (settings.engineMode == EngineMode.OFFLINE_ONLY) "Local" else "Smart",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
                         )
                     }
                 }
 
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(5.dp))
 
                 // Language switcher pill
                 Surface(
                     onClick = onCycleLanguage,
                     shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    modifier = Modifier.testTag("language_cycle_button")
+                    color = Color(0xFF161820),
+                    modifier = Modifier
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                        .testTag("language_cycle_button")
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
                             imageVector = Icons.Default.Language,
                             contentDescription = "Switch language",
                             tint = GoldAccent,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(14.dp)
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(3.dp))
                         Text(
                             text = settings.language.shortLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
                         )
                     }
                 }
@@ -323,24 +340,30 @@ fun VoiceHomeScreen(
                 if (messages.isNotEmpty()) {
                     IconButton(
                         onClick = { showClearChatDialog = true },
-                        modifier = Modifier.testTag("clear_chat_top_button")
+                        modifier = Modifier
+                            .size(34.dp)
+                            .testTag("clear_chat_top_button")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.DeleteSweep,
                             contentDescription = "Delete chat history",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
 
                 IconButton(
                     onClick = onOpenSettings,
-                    modifier = Modifier.testTag("header_settings_button")
+                    modifier = Modifier
+                        .size(34.dp)
+                        .testTag("header_settings_button")
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Settings,
                         contentDescription = "Open settings",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -355,43 +378,44 @@ fun VoiceHomeScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item(key = "hero_orb") {
+                    val compactHero = messages.isNotEmpty() || imeVisible
                     Column(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Greeting Headline
-                        val helloLine = when (settings.language) {
-                            AssistantLanguage.ENGLISH -> "Hello, ${settings.userName}"
-                            AssistantLanguage.HINDI -> "नमस्ते, ${settings.userName}"
-                            AssistantLanguage.HINGLISH -> "Salam ${settings.userName}"
+                        if (!compactHero) {
+                            // Full greeting & hero orb only on fresh empty home screen
+                            val helloLine = when (settings.language) {
+                                AssistantLanguage.ENGLISH -> "Hello, ${settings.userName}"
+                                AssistantLanguage.HINDI -> "नमस्ते, ${settings.userName}"
+                                AssistantLanguage.HINGLISH -> "Salam ${settings.userName}"
+                            }
+                            Text(
+                                text = helloLine,
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = statusText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (voiceState is VoiceListenState.Error) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            GoldyVoiceOrb(
+                                voiceState = voiceState,
+                                rmsLevel = rmsLevel,
+                                onClick = {
+                                    if (!hasMicPermission) onRequestMicPermission() else onOrbClick()
+                                },
+                                modifier = Modifier.testTag("goldy_voice_orb")
+                            )
                         }
-                        Text(
-                            text = helloLine,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (voiceState is VoiceListenState.Error) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(Modifier.height(8.dp))
-
-                        GoldyVoiceOrb(
-                            voiceState = voiceState,
-                            rmsLevel = rmsLevel,
-                            onClick = {
-                                if (!hasMicPermission) onRequestMicPermission() else onOrbClick()
-                            },
-                            modifier = Modifier.testTag("goldy_voice_orb")
-                        )
 
                         AnimatedVisibility(visible = partialTranscript.isNotBlank()) {
                             Surface(
@@ -451,16 +475,22 @@ fun VoiceHomeScreen(
                             }
                         }
 
-                        // Continuous Wake Word Bar
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface,
+                        // Continuous Wake Word Bar (Liquid Glass style)
+                        if (!imeVisible) Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color(0xFF101218),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .border(
                                     width = 1.dp,
-                                    color = if (settings.wakeWordEnabled) GoldAccent.copy(alpha = 0.5f) else MaterialTheme.colorScheme.outlineVariant,
-                                    shape = RoundedCornerShape(16.dp)
+                                    brush = Brush.horizontalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = if (settings.wakeWordEnabled) 0.48f else 0.18f),
+                                            Color.White.copy(alpha = 0.08f),
+                                            Color.White.copy(alpha = if (settings.wakeWordEnabled) 0.36f else 0.16f)
+                                        )
+                                    ),
+                                    shape = RoundedCornerShape(20.dp)
                                 )
                         ) {
                             Row(
@@ -845,6 +875,17 @@ fun VoiceHomeScreen(
                     onClick = {
                         showAttachSheet = false
                         filePicker.launch(arrayOf("*/*"))
+                    }
+                )
+                AttachOptionRow(
+                    icon = Icons.Default.ViewInAr,
+                    title = "3D Model Studio",
+                    subtitle = "Create, rotate, recolor & export .OBJ 3D models 100% offline",
+                    accent = GoldAccent,
+                    tag = "attach_option_3d_studio",
+                    onClick = {
+                        showAttachSheet = false
+                        onOpenThreeDStudio()
                     }
                 )
                 AttachOptionRow(

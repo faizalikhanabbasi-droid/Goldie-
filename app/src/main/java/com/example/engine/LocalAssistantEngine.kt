@@ -176,6 +176,37 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
         val lower = q.lowercase()
         fun isConnOn(id: ConnectorId) = enabledConnectors[id.key] ?: true
 
+        // 0. Smart 3D Model Studio routing (Hinglish / Hindi / English)
+        if (containsAny(
+                lower,
+                "3d model", "3d studio", "3d bana", "3d design", "3d mesh", "3d object",
+                "three.js", "threejs", "webgl", "blender model", "3d car", "3d robot",
+                "3d house", "3d planet", "3d sword", "3d rocket", "3d heart", "3d cube",
+                "3d pyramid", "3d sphere", "3d crystal", "3d diamond", "3d torus",
+                "mair ko 3d", "mujhe 3d", "3d मॉडल", "3डी मॉडल"
+            )
+        ) {
+            val cleanedPrompt = q
+                .replace(Regex("(?iu)\\b(mair ko|mujhe|mere ko|please|plz|zara|bana naa hai|banana hai|banao|bana do|make me|create|build|generate|show me|open|kholo|ka|ki|ek|a|an|3d model|3d studio)\\b"), " ")
+                .replace(Regex("\\s+"), " ")
+                .trim(' ', ',', '.', '!', '?')
+            val preset = ThreeDModelPreset.detectFromPrompt(q)
+            val displayPrompt = if (cleanedPrompt.length >= 2) cleanedPrompt else preset.label
+            return LocalCommandOutcome(
+                handled = true,
+                reply = localized(
+                    language,
+                    "Opening Goldy 3D Studio, $userName! Generated an interactive ${preset.label} 3D model you can rotate, zoom, recolor, and export as .OBJ — 100% offline!",
+                    "जी $userName! Goldy 3D Studio खोल रही हूँ — आपके लिए इंटरैक्टिव ${preset.label} 3D मॉडल तैयार है। घुमाएं, ज़ूम करें, कलर बदलें और .OBJ एक्सपोर्ट करें (100% ऑफलाइन)!",
+                    "Abhi Goldy 3D Studio khol rahi hoon $userName! Tumhare liye interactive ${preset.label} 3D model ready hai — drag karke rotate karo, zoom/color/wireframe change karo aur .OBJ Blender ke liye export bhi karo (100% offline)!"
+                ),
+                engineBadge = "SKILL",
+                actionLabel = "3D Studio • ${preset.label}",
+                openSubScreen = "THREE_D_STUDIO",
+                autoPrompt = displayPrompt
+            )
+        }
+
         // 1. Direct App Maker / Website Maker / GitHub skills navigation (auto-generates when an idea is given)
         if (containsAny(lower, "app maker", "build app", "make app", "create app", "generate app", "build an app", "make an app", "create an app", "app banao", "ऐप बनाओ")) {
             val extractedIdea = q
@@ -1143,7 +1174,9 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
         voiceTone: VoiceTone = VoiceTone.NORMAL
     ): String {
         val q = query.trim()
-        // Basic math calculator support
+        val lower = q.lowercase()
+
+        // 1. Basic math calculator support
         val mathMatch = Regex("^\\s*(\\d+(?:\\.\\d+)?)\\s*([+\\-*/x×÷])\\s*(\\d+(?:\\.\\d+)?)\\s*$").find(q)
         if (mathMatch != null) {
             val a = mathMatch.groupValues[1].toDoubleOrNull()
@@ -1165,21 +1198,122 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             }
         }
 
-        val base = if (isHybrid) {
-            localized(
+        // 2. Smart percentage calculator (e.g., "18% of 500", "20 percent off 1500")
+        val pctMatch = Regex("(\\d+(?:\\.\\d+)?)\\s*(?:%|percent|pct)\\s*(of|off|ka)\\s*(\\d+(?:\\.\\d+)?)").find(lower)
+        if (pctMatch != null) {
+            val pct = pctMatch.groupValues[1].toDoubleOrNull()
+            val mode = pctMatch.groupValues[2]
+            val total = pctMatch.groupValues[3].toDoubleOrNull()
+            if (pct != null && total != null) {
+                val part = total * pct / 100.0
+                val resultText = if (mode == "off") {
+                    val finalPrice = total - part
+                    localized(
+                        language,
+                        "${"%.2f".format(pct)}% off $total is ${"%.2f".format(finalPrice)} (you save ${"%.2f".format(part)}).",
+                        "$total पर ${"%.2f".format(pct)}% छूट के बाद ${"%.2f".format(finalPrice)} होगा (बचत ${"%.2f".format(part)})।",
+                        "$total pe ${"%.2f".format(pct)}% off = ${"%.2f".format(finalPrice)} (bachat: ${"%.2f".format(part)})."
+                    )
+                } else {
+                    localized(
+                        language,
+                        "${"%.2f".format(pct)}% of $total is ${"%.2f".format(part)}.",
+                        "$total का ${"%.2f".format(pct)}% = ${"%.2f".format(part)} होता है।",
+                        "$total ka ${"%.2f".format(pct)}% = ${"%.2f".format(part)} hota hai."
+                    )
+                }
+                return styleActionReply(voiceTone, language, userName, resultText)
+            }
+        }
+
+        // 3. Smart offline unit conversions (km/miles, kg/lbs, cm/inch, c/f, m/ft)
+        val unitMatch = Regex("(\\d+(?:\\.\\d+)?)\\s*(km|mi|miles|kg|lb|lbs|cm|in|inch|inches|m|ft|feet|c|f)\\s*(?:to|in|mein)\\s*(km|mi|miles|kg|lb|lbs|cm|in|inch|inches|m|ft|feet|c|f)").find(lower)
+        if (unitMatch != null) {
+            val v = unitMatch.groupValues[1].toDoubleOrNull()
+            val from = unitMatch.groupValues[2]
+            val to = unitMatch.groupValues[3]
+            if (v != null) {
+                val converted: Double? = when {
+                    from == "km" && to in listOf("mi", "miles") -> v * 0.621371
+                    from in listOf("mi", "miles") && to == "km" -> v * 1.60934
+                    from == "kg" && to in listOf("lb", "lbs") -> v * 2.20462
+                    from in listOf("lb", "lbs") && to == "kg" -> v * 0.453592
+                    from == "cm" && to in listOf("in", "inch", "inches") -> v / 2.54
+                    from in listOf("in", "inch", "inches") && to == "cm" -> v * 2.54
+                    from == "m" && to in listOf("ft", "feet") -> v * 3.28084
+                    from in listOf("ft", "feet") && to == "m" -> v / 3.28084
+                    from == "c" && to == "f" -> (v * 9.0 / 5.0) + 32.0
+                    from == "f" && to == "c" -> (v - 32.0) * 5.0 / 9.0
+                    else -> null
+                }
+                if (converted != null) {
+                    return styleActionReply(
+                        voiceTone,
+                        language,
+                        userName,
+                        "$v ${from.uppercase()} = ${"%.2f".format(converted)} ${to.uppercase()}."
+                    )
+                }
+            }
+        }
+
+        // 4. Smart offline topical responses (instead of robotic "cloud AI connect nahi hua")
+        if (containsAny(lower, "3d", "blender", "mesh", "unity", "model")) {
+            return localized(
                 language,
-                "I'm in Hybrid AI mode and couldn't reach cloud AI right now. Phone actions, WhatsApp, Instagram, Email, Calls, and App Maker still work!",
-                "मैं हाइब्रिड एआई मोड में हूँ और अभी क्लाउड एआई उपलब्ध नहीं है। कॉल, व्हाट्सएप, ईमेल, टॉर्च और ऐप मेकर अभी भी चल रहे हैं!",
-                "abhi cloud AI connect nahi hua, par call, WhatsApp, Insta, Email, torch aur App Maker sab ready hai!"
-            )
-        } else {
-            localized(
-                language,
-                "I'm in Offline Local mode right now. Switch to Hybrid in Settings for live AI chat!",
-                "मैं अभी ऑफलाइन लोकल मोड में हूँ। स्मार्ट एआई चैट के लिए Settings में Hybrid चुनें!",
-                "abhi Offline Local mode active hai. Smart AI chat ke liye Settings mein Hybrid chuno!"
+                "$userName, say \"3D model banao\" or open Skills → 3D Model Studio! You can build, rotate, recolor, and export .OBJ models completely offline (for Blender or Unity).",
+                "$userName, \"3D मॉडल बनाओ\" बोलें या Skills → 3D Model Studio खोलें! आप बिना इंटरनेट 3D मॉडल बना कर, घुमा कर, और .OBJ एक्सपोर्ट कर सकते हैं।",
+                "$userName, \"3D model banao\" bolo ya Skills → 3D Model Studio kholo! Wahan tum car, robot, house, planet, sword ya rocket ka live interactive 3D model bana ke rotate, color change aur .OBJ export (Blender ke liye) kar sakte ho — bilkul offline!"
             )
         }
+        if (containsAny(lower, "caption", "bio", "shayari", "status", "quote", "motivation")) {
+            return localized(
+                language,
+                "$userName, here are 3 clean options you can copy:\n• \"Built in silence, loud in results.\"\n• \"Focused on the craft, detached from the noise.\"\n• \"Upgrading every single day — v2.0 loading.\"",
+                "$userName, ये 3 शानदार लाइनें कॉपी कर लो:\n• \"खामोशी से मेहनत, शोर कामयाबी का।\"\n• \"खुद से बेहतर बनना ही असली जीत है।\"\n• \"हर दिन एक नया अपग्रेड।\"",
+                "$userName, ye 3 solid lines use kar sakte ho:\n• \"Khamoshi se kaam, results bolenge.\"\n• \"Self-upgrade mode: ON.\"\n• \"Vision clear hai, execution baaki hai.\""
+            )
+        }
+        if (containsAny(lower, "workout", "gym", "fitness", "exercise", "body", "diet", "weight")) {
+            return localized(
+                language,
+                "$userName, simple 20-min offline home plan:\n• 3×15 Push-ups\n• 3×20 Squats\n• 3×30s Plank\n• 3×25 Jumping Jacks\nStay hydrated and aim for 7–8 hrs sleep!",
+                "$userName, आसान 20 मिनट का होम वर्कआउट:\n• 3×15 पुश-अप्स\n• 3×20 स्क्वाट्स\n• 3×30 सेकंड प्लैंक\n• 3×25 जंपिंग जैक्स\nपानी खूब पिएं और 7–8 घंटे सोएँ!",
+                "$userName, simple 20-min home workout plan:\n• 3×15 Push-ups\n• 3×20 Squats\n• 3×30s Plank\n• 3×25 Jumping Jacks\nPaani zyada piyo aur 7–8 hr sleep rakho. Timer chahiye to bolo!"
+            )
+        }
+        if (containsAny(lower, "study", "exam", "padhai", "focus", "plan", "timetable", "routine")) {
+            return localized(
+                language,
+                "$userName, try the 45-10 focus block:\n1. 45 min deep study (phone on DND)\n2. 10 min break (walk + water)\n3. After 3 rounds, take a 25 min rest\nTell me to set a timer or alarm anytime!",
+                "$userName, 45-10 फोकस तरीका अपनाएँ:\n1. 45 मिनट बिना डिस्टर्बेंस पढ़ाई\n2. 10 मिनट ब्रेक (टहलें और पानी पिएं)\n3. 3 राउंड के बाद 25 मिनट आराम\nचाहें तो अभी अलार्म सेट कर दूँ?",
+                "$userName, 45-10 focus method try karo:\n1. 45 min solid padhai (notifications off)\n2. 10 min break (paani + walk)\n3. 3 rounds ke baad 25 min rest\nBolo to alarm abhi set kar doon!"
+            )
+        }
+        if (containsAny(lower, "code", "coding", "python", "kotlin", "java", "html", "css", "javascript", "js", "bug", "error")) {
+            return localized(
+                language,
+                "$userName, open AI Coding Studio (say \"coding studio\" or tap + → AI Coding Studio) to write, debug, and explain Python, Kotlin, JS, HTML, Java, or C++ offline!",
+                "$userName, \"coding studio\" बोलें या + → AI Coding Studio खोलें — वहाँ आप Python, Kotlin, JS, HTML, Java या C++ कोड ऑफलाइन बना और फिक्स कर सकते हैं!",
+                "$userName, coding help ke liye \"coding studio\" bolo ya + icon → AI Coding Studio kholo! Wahan Python, Kotlin, JS, HTML, Java aur C++ templates, debugging aur live preview offline mil jayega."
+            )
+        }
+        if (containsAny(lower, "idea", "startup", "project", "paisa", "business", "earn", "app idea")) {
+            return localized(
+                language,
+                "$userName, 3 high-impact weekend build ideas:\n1. Local expense & UPI tracker\n2. Habit streak + Pomodoro timer app\n3. Interactive 3D portfolio website\nSay \"App banao\" or \"3D model banao\" to start right now!",
+                "$userName, 3 बेहतरीन प्रोजेक्ट आइडिया:\n1. लोकल खर्च और बजट ट्रैकर ऐप\n2. हैबिट + पोमोडोरो टाइमर\n3. इंटरैक्टिव 3D पोर्टफोलियो वेबसाइट\nशुरू करने के लिए \"App banao\" या \"3D model banao\" बोलें!",
+                "$userName, 3 solid project ideas:\n1. Daily expense & budget tracker app\n2. Focus / Pomodoro + habit streak app\n3. Interactive 3D portfolio website\nJo pasand aaye bolo — \"App banao\" ya \"Website banao\" ya \"3D model banao\"!"
+            )
+        }
+
+        // 5. Smart helpful offline fallback (never sounds broken!)
+        val base = localized(
+            language,
+            "I'm running in fast Offline Smart mode right now. I can handle calls, WhatsApp, Instagram, email, torch, alarms, math (e.g. \"18% of 500\"), unit conversion (e.g. \"5 km to miles\"), App Maker, Website Maker, Coding Studio, and 3D Model Studio!",
+            "मैं अभी तेज़ ऑफलाइन स्मार्ट मोड में हूँ। आप कॉल, व्हाट्सएप, ईमेल, टॉर्च, अलार्म, गणित (\"18% of 500\"), कन्वर्जन (\"5 km to miles\"), ऐप मेकर, वेबसाइट मेकर, कोडिंग और 3D मॉडल स्टूडियो सीधे यूज़ कर सकते हैं!",
+            "main abhi Offline Smart mode mein ready hoon! Tum mujhse ye sab seedha karwa sakte ho:\n• 3D Models (\"3D car banao\")\n• Apps & Websites (\"App banao\" / \"Website banao\")\n• Coding Studio & Live Math (\"18% of 500\", \"5 km to miles\")\n• Call, WhatsApp, Insta, Email, Torch & Alarms!"
+        )
         return styleActionReply(voiceTone, language, userName, base)
     }
 

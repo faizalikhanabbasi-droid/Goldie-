@@ -67,6 +67,7 @@ sealed interface SubScreen {
     data object AppLauncher : SubScreen
     data object ApkConverter : SubScreen
     data object StyleRemix : SubScreen
+    data class ThreeDStudio(val initialPrompt: String = "") : SubScreen
     data class WebAppPlayer(val title: String, val htmlContent: String) : SubScreen
     data class ProjectViewer(val projectId: Long) : SubScreen
 }
@@ -176,6 +177,8 @@ data class AssistantSettings(
     val speechRate: Float = 0.94f,
     val speechPitch: Float = 1.06f,
     val darkTheme: Boolean = true,
+    val floatingOverlayEnabled: Boolean = false,
+    val autoAnswerCalls: Boolean = false,
     val dataPackUri: String = "",
     val dataPackName: String = "",
     val dataPackSizeBytes: Long = 0L,

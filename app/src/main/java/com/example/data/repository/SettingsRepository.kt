@@ -27,6 +27,8 @@ class SettingsRepository(context: Context) {
         speechRate = prefs.getFloat(KEY_SPEECH_RATE, 0.94f).coerceIn(0.6f, 1.6f),
         speechPitch = prefs.getFloat(KEY_SPEECH_PITCH, 1.06f).coerceIn(0.6f, 1.5f),
         darkTheme = prefs.getBoolean(KEY_DARK_THEME, true),
+        floatingOverlayEnabled = prefs.getBoolean(KEY_FLOATING_OVERLAY, false),
+        autoAnswerCalls = prefs.getBoolean(KEY_AUTO_ANSWER_CALLS, false),
         dataPackUri = prefs.getString(KEY_DATA_PACK_URI, "").orEmpty(),
         dataPackName = prefs.getString(KEY_DATA_PACK_NAME, "").orEmpty(),
         dataPackSizeBytes = prefs.getLong(KEY_DATA_PACK_SIZE, 0L).coerceAtLeast(0L),
@@ -56,6 +58,8 @@ class SettingsRepository(context: Context) {
             .putFloat(KEY_SPEECH_RATE, clean.speechRate)
             .putFloat(KEY_SPEECH_PITCH, clean.speechPitch)
             .putBoolean(KEY_DARK_THEME, clean.darkTheme)
+            .putBoolean(KEY_FLOATING_OVERLAY, clean.floatingOverlayEnabled)
+            .putBoolean(KEY_AUTO_ANSWER_CALLS, clean.autoAnswerCalls)
             .putString(KEY_DATA_PACK_URI, clean.dataPackUri)
             .putString(KEY_DATA_PACK_NAME, clean.dataPackName)
             .putLong(KEY_DATA_PACK_SIZE, clean.dataPackSizeBytes)
@@ -78,6 +82,8 @@ class SettingsRepository(context: Context) {
         const val KEY_SPEECH_RATE = "speech_rate"
         const val KEY_SPEECH_PITCH = "speech_pitch"
         const val KEY_DARK_THEME = "dark_theme"
+        const val KEY_FLOATING_OVERLAY = "floating_overlay_enabled"
+        const val KEY_AUTO_ANSWER_CALLS = "auto_answer_calls"
         const val KEY_DATA_PACK_URI = "data_pack_uri"
         const val KEY_DATA_PACK_NAME = "data_pack_name"
         const val KEY_DATA_PACK_SIZE = "data_pack_size"

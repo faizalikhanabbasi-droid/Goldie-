@@ -45,6 +45,7 @@ import com.example.engine.DataPackManager
 import com.example.engine.DataPackStatus
 import com.example.engine.FreeImageGenerator
 import com.example.engine.GeminiAiService
+import com.example.engine.GoldyFloatingOverlayService
 import com.example.engine.GoldyScreenService
 import com.example.engine.GoldyVoiceController
 import com.example.engine.InternetExplorerService
@@ -674,6 +675,9 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                         "APP_LAUNCHER" -> openSubScreen(SubScreen.AppLauncher)
                         "APK_CONVERTER" -> openSubScreen(SubScreen.ApkConverter)
                         "STYLE_REMIX" -> openSubScreen(SubScreen.StyleRemix)
+                        "THREE_D_STUDIO" -> openSubScreen(
+                            SubScreen.ThreeDStudio(localOutcome.autoPrompt.orEmpty())
+                        )
                         "ACCESSIBILITY_SETTINGS" -> openAccessibilitySettings()
                         "DEFAULT_ASSISTANT" -> openDefaultAssistantSettings()
                         "UNLOCK_PHONE" -> _unlockRequestTick.value += 1
@@ -1637,6 +1641,64 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateDarkTheme(dark: Boolean) {
         settingsRepo.update { it.copy(darkTheme = dark) }
+    }
+
+    fun canDrawFloatingOverlay(): Boolean = GoldyFloatingOverlayService.canDrawOverlay(context)
+
+    fun setFloatingOverlayEnabled(enabled: Boolean) {
+        if (enabled && !GoldyFloatingOverlayService.canDrawOverlay(context)) {
+            _toastMessage.value = "Grant 'Display over other apps' permission to enable Goldy's Liquid Glass orb."
+            openOverlayPermissionSettings()
+            return
+        }
+        settingsRepo.update { it.copy(floatingOverlayEnabled = enabled) }
+        if (enabled) {
+            GoldyFloatingOverlayService.start(context)
+            _toastMessage.value = "Goldy Liquid Glass bubble active on home screen!"
+        } else {
+            GoldyFloatingOverlayService.stop(context)
+            _toastMessage.value = "Floating bubble hidden."
+        }
+    }
+
+    fun openOverlayPermissionSettings() {
+        runCatching {
+            val uri = android.net.Uri.parse("package:${context.packageName}")
+            val intent = android.content.Intent(
+                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                uri
+            ).apply {
+                flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(intent)
+        }.onFailure {
+            _toastMessage.value = "Open Phone Settings → Apps → Goldy → Display over other apps."
+        }
+    }
+
+    fun setAutoAnswerCalls(enabled: Boolean) {
+        settingsRepo.update { it.copy(autoAnswerCalls = enabled) }
+        _toastMessage.value = if (enabled) {
+            "Auto-Answer ON — Goldy will attend incoming calls and notify you."
+        } else {
+            "Auto-Answer OFF."
+        }
+    }
+
+    fun saveThreeDProject(title: String, prompt: String, htmlContent: String) {
+        viewModelScope.launch {
+            repository.saveProject(
+                GeneratedProjectEntity(
+                    type = "3D",
+                    title = title.ifBlank { "Goldy 3D Model" },
+                    prompt = prompt.ifBlank { title },
+                    framework = "Interactive 3D Canvas (.OBJ)",
+                    codeContent = htmlContent,
+                    engineBadge = "LOCAL"
+                )
+            )
+            _toastMessage.value = "Saved 3D model '$title' to Builds!"
+        }
     }
 
     fun testVoiceGreeting() {

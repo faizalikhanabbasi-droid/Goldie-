@@ -8,8 +8,13 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature
         android:name="android.hardware.camera.flash"
@@ -67,6 +72,7 @@
         <package android:name="com.whatsapp.w4b" />
         <package android:name="com.instagram.android" />
         <package android:name="com.instagram.lite" />
+        <package android:name="com.lemon.lvoverseas" />
         <package android:name="com.google.android.youtube" />
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.google.android.tts" />
@@ -115,6 +121,25 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/goldy_accessibility_config" />
+        </service>
+
+        <!-- Optional opt-in incoming call auto-attend receiver -->
+        <receiver
+            android:name=".engine.GoldyCallReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PHONE_STATE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Optional draggable system-wide floating G bubble & voice pill overlay -->
+        <service
+            android:name=".engine.GoldyFloatingOverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Floating voice assistant bubble overlay for quick hands-free commands." />
         </service>
 
         <provider
