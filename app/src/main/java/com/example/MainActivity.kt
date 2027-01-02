@@ -779,6 +779,8 @@ fun GoldyApp(
                                     }
                                 },
                                 onOpenOverlayPermission = vm::openOverlayPermission,
+                                onOpenOverlayAppList = vm::openOverlayAppListSettings,
+                                onOpenAppInfoSettings = vm::openAppInfoSettings,
                                 onToggleAutoAnswerCalls = { wantOn ->
                                     if (wantOn && !hasCallPermissions) {
                                         val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -836,6 +838,7 @@ fun GoldyApp(
             val latestGoldyMessage = remember(messages) {
                 messages.lastOrNull { it.role == "goldy" }
             }
+            val overlayAutoVoice by vm.overlayAutoVoice.collectAsStateWithLifecycle()
             GoldyAssistantOverlay(
                 visible = showAssistantOverlay,
                 settings = settings,
@@ -846,6 +849,8 @@ fun GoldyApp(
                 latestGoldyMessage = latestGoldyMessage,
                 squadState = squadState,
                 screenShareState = screenShareState,
+                overlayAutoVoice = overlayAutoVoice,
+                onToggleOverlayAutoVoice = vm::toggleOverlayAutoVoice,
                 onToggleScreenShare = vm::toggleLiveScreenShare,
                 onSelectAgent = vm::selectSquadAgent,
                 onRunVisionAudit = { vm.runVisionAudit() },

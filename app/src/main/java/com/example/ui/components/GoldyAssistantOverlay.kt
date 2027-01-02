@@ -108,6 +108,8 @@ fun GoldyAssistantOverlay(
     latestGoldyMessage: ChatMessageEntity?,
     squadState: SquadUiState = SquadUiState(),
     screenShareState: LiveScreenShareState = LiveScreenShareState(),
+    overlayAutoVoice: Boolean = true,
+    onToggleOverlayAutoVoice: () -> Unit = {},
     onToggleScreenShare: () -> Unit = {},
     onSelectAgent: (SquadAgentId) -> Unit = {},
     onRunVisionAudit: () -> Unit = {},
@@ -248,16 +250,42 @@ fun GoldyAssistantOverlay(
                                 Text(
                                     text = when {
                                         screenShareState.isSharing -> "LIVE SCREEN • ${screenShareState.formattedDuration} • FRIDAY watching"
+                                        voiceState is VoiceListenState.ActiveListening && overlayAutoVoice -> "Auto-Voice ON • Sun rahi hoon, bolte raho…"
                                         voiceState is VoiceListenState.ActiveListening -> "Listening to ${settings.userName}…"
                                         voiceState is VoiceListenState.Processing -> "${activeAgent.displayName} working…"
+                                        voiceState is VoiceListenState.Speaking && overlayAutoVoice -> "Speaking… (auto-mic after)"
                                         voiceState is VoiceListenState.Speaking -> "Speaking…"
                                         voiceState is VoiceListenState.Error -> voiceState.message
+                                        overlayAutoVoice -> "Auto-Voice ON • Waiting for ${settings.userName}"
                                         else -> "${activeAgent.roleTitle} ready"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (screenShareState.isSharing) EmeraldReady else activeAgent.accentColor,
+                                    color = if (screenShareState.isSharing || (overlayAutoVoice && voiceState is VoiceListenState.ActiveListening)) EmeraldReady else activeAgent.accentColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            // Continuous Auto-Voice toggle pill (Gemini Live-style hands-free loop)
+                            Surface(
+                                onClick = onToggleOverlayAutoVoice,
+                                shape = RoundedCornerShape(50),
+                                color = if (overlayAutoVoice) EmeraldReady.copy(alpha = 0.2f) else PureWhite.copy(alpha = 0.08f),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (overlayAutoVoice) EmeraldReady else PureWhite.copy(alpha = 0.2f),
+                                        shape = RoundedCornerShape(50)
+                                    )
+                                    .testTag("overlay_auto_voice_toggle")
+                            ) {
+                                Text(
+                                    text = if (overlayAutoVoice) "AUTO ON" else "AUTO",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (overlayAutoVoice) EmeraldReady else PureWhite.copy(alpha = 0.78f),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                 )
                             }
 

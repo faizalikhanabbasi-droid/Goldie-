@@ -33,6 +33,9 @@ interface VoiceCallbacks {
     fun onFinalText(text: String, wasWakeMode: Boolean)
     fun onListeningStarted(isWakeMode: Boolean)
     fun onListeningError(message: String, shouldRestartWake: Boolean)
+    fun onListeningErrorCode(errorCode: Int, message: String, shouldRestartWake: Boolean) {
+        onListeningError(message, shouldRestartWake)
+    }
     fun onSpeakingStateChanged(speaking: Boolean)
 }
 
@@ -385,7 +388,7 @@ class GoldyVoiceController(
                         val restart = currentWakeMode &&
                             error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS &&
                             error != SpeechRecognizer.ERROR_AUDIO
-                        callbacks.onListeningError(message, restart)
+                        callbacks.onListeningErrorCode(error, message, restart)
                     }
 
                     override fun onResults(results: Bundle?) {
@@ -417,8 +420,19 @@ class GoldyVoiceController(
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                     putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, sessionWakeMode && preferOfflineNextWake)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (sessionWakeMode) 900L else 1400L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, if (sessionWakeMode) 750L else 1100L)
+                    // Give generous pause/thinking time so mic doesn't shut off mid-sentence
+                    putExtra(
+                        RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                        if (sessionWakeMode) 1300L else 2800L
+                    )
+                    putExtra(
+                        RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                        if (sessionWakeMode) 1000L else 2200L
+                    )
+                    putExtra(
+                        RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                        if (sessionWakeMode) 4000L else 7000L
+                    )
                 }
                 recognizer.startListening(intent)
             } catch (e: Exception) {

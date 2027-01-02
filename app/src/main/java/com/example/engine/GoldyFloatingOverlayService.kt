@@ -140,22 +140,35 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
     private var replyTextView: TextView? = null
     private var micButtonView: TextView? = null
     private var wakeButtonView: TextView? = null
+    private var autoVoiceButtonView: TextView? = null
     private var screenShareButtonView: TextView? = null
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var isListening = false
+    private var isSpeaking = false
     private var isWakeModeActive = false
+    private var autoVoiceMode = true
+    private var userPausedMic = false
     private var wakeRestartPending = false
+    private var autoRelistenPending = false
     private var wakeConsecutiveErrors = 0
+    private var activeConsecutiveErrors = 0
     private var isPillExpanded = false
     private var isScreenShareActive = false
 
     private val wakeRestartRunnable = Runnable {
         wakeRestartPending = false
-        if (isRunning && !isAppInForeground && !isListening && shouldRunBackgroundWake()) {
+        if (isRunning && !isAppInForeground && !isListening && !isSpeaking && shouldRunBackgroundWake()) {
             startBackgroundWakeListening()
+        }
+    }
+
+    private val autoRelistenRunnable = Runnable {
+        autoRelistenPending = false
+        if (isRunning && isPillExpanded && autoVoiceMode && !userPausedMic && !isListening && !isSpeaking) {
+            startListening(wakeMode = false)
         }
     }
 
@@ -277,10 +290,73 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun scheduleAutoRelisten(delayMs: Long) {
+        if (!isRunning || !isPillExpanded || !autoVoiceMode || userPausedMic) return
+        if (autoRelistenPending) mainHandler.removeCallbacks(autoRelistenRunnable)
+        autoRelistenPending = true
+        mainHandler.postDelayed(autoRelistenRunnable, delayMs)
+    }
+
+    private fun cancelAutoRelisten() {
+        mainHandler.removeCallbacks(autoRelistenRunnable)
+        autoRelistenPending = false
+    }
+
+    private fun updateAutoVoiceButtonUi() {
+        autoVoiceButtonView?.let { btn ->
+            btn.text = if (autoVoiceMode) "Auto ON" else "Auto"
+            btn.setTextColor(if (autoVoiceMode) Color.BLACK else Color.WHITE)
+            btn.background = makeButtonDrawable(filled = autoVoiceMode)
+        }
+    }
+
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
             ttsReady = true
             applyTtsLocale()
+            tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {
+                    isSpeaking = true
+                    mainHandler.post {
+                        statusTextView?.text = "Speaking… (auto-mic after)"
+                    }
+                }
+
+                override fun onDone(utteranceId: String?) {
+                    isSpeaking = false
+                    mainHandler.post {
+                        if (isPillExpanded && autoVoiceMode && !userPausedMic) {
+                            statusTextView?.text = "Listening again…"
+                            scheduleAutoRelisten(420L)
+                        } else if (!isAppInForeground) {
+                            scheduleWakeRestart(600L)
+                        }
+                    }
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    isSpeaking = false
+                    mainHandler.post {
+                        if (isPillExpanded && autoVoiceMode && !userPausedMic) {
+                            scheduleAutoRelisten(550L)
+                        } else if (!isAppInForeground) {
+                            scheduleWakeRestart(900L)
+                        }
+                    }
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    isSpeaking = false
+                    mainHandler.post {
+                        if (isPillExpanded && autoVoiceMode && !userPausedMic) {
+                            scheduleAutoRelisten(550L)
+                        } else if (!isAppInForeground) {
+                            scheduleWakeRestart(900L)
+                        }
+                    }
+                }
+            })
         }
     }
 
@@ -616,6 +692,24 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         }
         wakeButtonView = wakeBtn
 
+        val autoBtn = makePillButton(
+            label = if (autoVoiceMode) "Auto ON" else "Auto",
+            filled = autoVoiceMode
+        ) {
+            autoVoiceMode = !autoVoiceMode
+            userPausedMic = !autoVoiceMode
+            updateAutoVoiceButtonUi()
+            if (autoVoiceMode) {
+                statusTextView?.text = "Auto-Voice ON • Waiting…"
+                if (!isListening && !isSpeaking) startListening(wakeMode = false)
+            } else {
+                cancelAutoRelisten()
+                stopListening()
+                statusTextView?.text = "Manual Mic mode"
+            }
+        }
+        autoVoiceButtonView = autoBtn
+
         val openBtn = makePillButton("Chat", filled = false) {
             hideVoicePill()
             val launch = Intent(this, MainActivity::class.java).apply {
@@ -628,16 +722,28 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             stopSelf()
         }
         val micBtn = makePillButton("Speak", filled = true) {
-            if (isListening && !isWakeModeActive) stopListening() else startListening(wakeMode = false)
+            if (isListening && !isWakeModeActive) {
+                userPausedMic = true
+                cancelAutoRelisten()
+                stopListening()
+                statusTextView?.text = "Mic paused — tap Speak anytime"
+            } else {
+                userPausedMic = false
+                tts?.stop()
+                isSpeaking = false
+                startListening(wakeMode = false)
+            }
         }
         micButtonView = micBtn
 
         actions.addView(screenBtn)
-        actions.addView(spacer(dp(5)))
+        actions.addView(spacer(dp(4)))
+        actions.addView(autoBtn)
+        actions.addView(spacer(dp(4)))
         actions.addView(wakeBtn)
-        actions.addView(spacer(dp(5)))
+        actions.addView(spacer(dp(4)))
         actions.addView(openBtn)
-        actions.addView(spacer(dp(5)))
+        actions.addView(spacer(dp(4)))
         actions.addView(hideBtn)
         actions.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         actions.addView(micBtn)
@@ -719,6 +825,8 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun hideVoicePill() {
+        cancelAutoRelisten()
+        userPausedMic = false
         if (!isWakeModeActive) stopListening()
         pillView?.let { v ->
             try {
@@ -731,6 +839,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         replyTextView = null
         micButtonView = null
         wakeButtonView = null
+        autoVoiceButtonView = null
         screenShareButtonView = null
         isPillExpanded = false
         updateBubbleGlow(active = isScreenShareActive)
@@ -806,21 +915,46 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                             }
                             scheduleWakeRestart(delayMs)
                         } else {
-                            micButtonView?.text = "Speak"
-                            statusTextView?.text = when (error) {
-                                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission needed"
-                                SpeechRecognizer.ERROR_AUDIO -> "Mic busy — close other audio apps"
-                                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Check internet or offline voice pack"
-                                else -> "Tap Speak to try again ($error)"
+                            val fatal = error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
+                                error == SpeechRecognizer.ERROR_AUDIO
+                            if (!fatal && isPillExpanded && autoVoiceMode && !userPausedMic && !isSpeaking) {
+                                activeConsecutiveErrors = (activeConsecutiveErrors + 1).coerceAtMost(6)
+                                val waitMsg = when (error) {
+                                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                                        "Auto-Voice waiting… bolo ${cfg.userName}"
+                                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT ->
+                                        "Resetting mic… waiting"
+                                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                                        "Network blip — retrying mic…"
+                                    else -> "Still listening… ($error)"
+                                }
+                                statusTextView?.text = waitMsg
+                                micButtonView?.text = "Stop"
+                                updateBubbleGlow(active = true)
+                                val delayMs = when (error) {
+                                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 420L
+                                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> 1150L
+                                    else -> (950L * activeConsecutiveErrors).coerceAtMost(3500L)
+                                }
+                                scheduleAutoRelisten(delayMs)
+                            } else {
+                                micButtonView?.text = "Speak"
+                                statusTextView?.text = when (error) {
+                                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission needed"
+                                    SpeechRecognizer.ERROR_AUDIO -> "Mic busy — close other audio apps"
+                                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Check internet or offline voice pack"
+                                    else -> "Tap Speak to try again ($error)"
+                                }
+                                updateBubbleGlow(active = isScreenShareActive)
+                                scheduleWakeRestart(1200L)
                             }
-                            updateBubbleGlow(active = isScreenShareActive)
-                            scheduleWakeRestart(1200L)
                         }
                     }
 
                     override fun onResults(results: Bundle?) {
                         isListening = false
                         wakeConsecutiveErrors = 0
+                        activeConsecutiveErrors = 0
                         val spoken = results
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
@@ -833,6 +967,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                                 return
                             }
                             playWakeChime()
+                            userPausedMic = false
                             showVoicePill()
                             if (remainder.isBlank()) {
                                 val targetAgent = localEngine.detectWakeTargetAgent(spoken)
@@ -842,19 +977,19 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                                     localEngine.wakeReply(cfg.userName, cfg.language, cfg.voiceTone)
                                 }
                                 showAndSpeak(greet, "Wake Activated • ${targetAgent?.displayName ?: "Goldy"}")
-                                mainHandler.postDelayed({ startListening(wakeMode = false) }, 1400L)
                             } else {
                                 handleOverlayCommand(spoken)
-                                scheduleWakeRestart(2200L)
                             }
                         } else {
-                            micButtonView?.text = "Speak"
                             if (spoken.isNotBlank()) {
                                 handleOverlayCommand(spoken)
+                            } else if (isPillExpanded && autoVoiceMode && !userPausedMic) {
+                                statusTextView?.text = "Auto-Voice waiting… bolo ${cfg.userName}"
+                                scheduleAutoRelisten(420L)
                             } else {
+                                micButtonView?.text = "Speak"
                                 statusTextView?.text = "Didn't catch that — try again"
                             }
-                            scheduleWakeRestart(2200L)
                         }
                     }
 
@@ -878,13 +1013,27 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !sessionWakeMode)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, if (sessionWakeMode) 3 else 1)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, sessionWakeMode && wakeConsecutiveErrors >= 2)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (sessionWakeMode) 850L else 1400L)
+                // Generous wait/pause times so user isn't cut off mid-sentence
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    if (sessionWakeMode) 1200L else 2800L
+                )
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    if (sessionWakeMode) 900L else 2200L
+                )
+                putExtra(
+                    RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                    if (sessionWakeMode) 4000L else 7000L
+                )
             }
             speechRecognizer?.startListening(intent)
         } catch (_: Throwable) {
             isListening = false
             if (sessionWakeMode) {
                 scheduleWakeRestart(2000L)
+            } else if (isPillExpanded && autoVoiceMode && !userPausedMic) {
+                scheduleAutoRelisten(1200L)
             } else {
                 micButtonView?.text = "Speak"
                 statusTextView?.text = "Allow Mic permission in Goldy app"
@@ -1074,11 +1223,20 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         val cfg = settingsRepo.settings.value
         if (cfg.autoSpeakEnabled && ttsReady) {
             GoldyVoiceController.releaseActiveVoiceHardware()
+            isSpeaking = true
+            cancelAutoRelisten()
             mainHandler.postDelayed({
                 applyTtsLocale()
-                val spokenShort = reply.replace(Regex("[*_`#]"), "").take(260)
-                tts?.speak(spokenShort, TextToSpeech.QUEUE_FLUSH, null, "goldy_overlay_tts")
+                val spokenShort = reply.replace(Regex("[*_`#]"), "").take(320)
+                val queued = tts?.speak(spokenShort, TextToSpeech.QUEUE_FLUSH, null, "goldy_overlay_tts")
+                if (queued == TextToSpeech.ERROR) {
+                    isSpeaking = false
+                    if (isPillExpanded && autoVoiceMode && !userPausedMic) scheduleAutoRelisten(700L)
+                }
             }, 180L)
+        } else if (isPillExpanded && autoVoiceMode && !userPausedMic) {
+            // Even when muted (text-only reply), keep auto-listening after a short pause
+            scheduleAutoRelisten(1100L)
         }
     }
 

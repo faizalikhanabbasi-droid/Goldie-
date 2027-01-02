@@ -103,6 +103,8 @@ fun SettingsScreen(
     canDrawOverlay: Boolean = false,
     onToggleFloatingOverlay: (Boolean) -> Unit = {},
     onOpenOverlayPermission: () -> Unit = {},
+    onOpenOverlayAppList: () -> Unit = {},
+    onOpenAppInfoSettings: () -> Unit = {},
     onToggleAutoAnswerCalls: (Boolean) -> Unit = {},
     onOpenAccessibilitySettings: () -> Unit = {},
     onOpenDefaultAssistantSettings: () -> Unit = {},
@@ -646,17 +648,59 @@ fun SettingsScreen(
                         )
                     }
                     if (!canDrawOverlay) {
-                        Spacer(Modifier.height(8.dp))
-                        OutlinedButton(
-                            onClick = onOpenOverlayPermission,
-                            shape = RoundedCornerShape(12.dp),
+                        Spacer(Modifier.height(10.dp))
+                        Surface(
+                            color = GoldAccent.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("grant_overlay_permission_button")
+                                .border(1.dp, GoldAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                         ) {
-                            Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Allow Display Over Other Apps")
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(
+                                    text = "Settings mein option nahi dikh raha?",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = GoldAccent
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "Android 13–16 par sideloaded APK ke liye pehle App Info → top-right ⋮ → \"Allow restricted settings\" ON karna padta hai. Phir \"Display over other apps\" dikhega/unlock hoga. (In-app Goldy orb bina permission ke bhi chalta hai!)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(
+                                    onClick = onOpenAppInfoSettings,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("open_app_info_restricted_button")
+                                ) {
+                                    Text("1. Open App Info (⋮ → Allow Restricted)")
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedButton(
+                                    onClick = onOpenOverlayAppList,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("open_overlay_list_button")
+                                ) {
+                                    Text("2. Open Overlay App List (Find Goldy)")
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedButton(
+                                    onClick = onOpenOverlayPermission,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("grant_overlay_permission_button")
+                                ) {
+                                    Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("3. Direct Goldy Overlay Page")
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.height(14.dp))

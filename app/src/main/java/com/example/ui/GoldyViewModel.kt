@@ -243,8 +243,60 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     val ultraPackProgress: StateFlow<Int?> = _ultraPackProgress.asStateFlow()
 
     private var awaitingCommandAfterWake = false
+    private val _overlayAutoVoice = MutableStateFlow(true)
+    val overlayAutoVoice: StateFlow<Boolean> = _overlayAutoVoice.asStateFlow()
+    private var userPausedOverlayMic = false
+    private var overlayAutoListenPending = false
+    private var overlayActiveErrors = 0
     private var cloudSpeakJob: Job? = null
     private var voiceController: GoldyVoiceController? = null
+
+    private val overlayAutoListenRunnable = Runnable {
+        overlayAutoListenPending = false
+        if (_showAssistantOverlay.value &&
+            _overlayAutoVoice.value &&
+            !userPausedOverlayMic &&
+            hasMicPermissionInternal() &&
+            _voiceState.value !is VoiceListenState.Speaking &&
+            _voiceState.value !is VoiceListenState.Processing &&
+            voiceController?.isCurrentlyListening() != true
+        ) {
+            voiceController?.startListening(settings.value.language, wakeMode = false)
+        }
+    }
+
+    private fun scheduleOverlayAutoListen(delayMs: Long) {
+        if (!_showAssistantOverlay.value || !_overlayAutoVoice.value || userPausedOverlayMic) return
+        if (!hasMicPermissionInternal()) return
+        if (overlayAutoListenPending) mainHandler.removeCallbacks(overlayAutoListenRunnable)
+        overlayAutoListenPending = true
+        mainHandler.postDelayed(overlayAutoListenRunnable, delayMs)
+    }
+
+    private fun cancelOverlayAutoListen() {
+        mainHandler.removeCallbacks(overlayAutoListenRunnable)
+        overlayAutoListenPending = false
+    }
+
+    fun toggleOverlayAutoVoice() {
+        val next = !_overlayAutoVoice.value
+        _overlayAutoVoice.value = next
+        if (next) {
+            userPausedOverlayMic = false
+            _toastMessage.value = "Auto-Voice ON — Goldy waits & listens automatically!"
+            if (_showAssistantOverlay.value &&
+                hasMicPermissionInternal() &&
+                _voiceState.value !is VoiceListenState.Speaking &&
+                _voiceState.value !is VoiceListenState.Processing
+            ) {
+                voiceController?.startListening(settings.value.language, wakeMode = false)
+            }
+        } else {
+            userPausedOverlayMic = true
+            cancelOverlayAutoListen()
+            _toastMessage.value = "Auto-Voice OFF — tap Mic to speak."
+        }
+    }
 
     private val voiceCallbacks = object : VoiceCallbacks {
         override fun onRmsChanged(rmsDb: Float) {
@@ -270,8 +322,34 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         override fun onListeningError(message: String, shouldRestartWake: Boolean) {
+            onListeningErrorCode(-1, message, shouldRestartWake)
+        }
+
+        override fun onListeningErrorCode(errorCode: Int, message: String, shouldRestartWake: Boolean) {
             _partialTranscript.value = ""
             _rmsLevel.value = 0f
+            val fatalMic = errorCode == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
+                errorCode == android.speech.SpeechRecognizer.ERROR_AUDIO
+            // Inside the floating overlay with Auto-Voice ON, never drop the mic on silence/timeout/busy!
+            if (!fatalMic &&
+                _showAssistantOverlay.value &&
+                _overlayAutoVoice.value &&
+                !userPausedOverlayMic &&
+                hasMicPermissionInternal() &&
+                _voiceState.value !is VoiceListenState.Speaking
+            ) {
+                overlayActiveErrors = (overlayActiveErrors + 1).coerceAtMost(6)
+                _voiceState.value = VoiceListenState.ActiveListening
+                val delayMs = when (errorCode) {
+                    android.speech.SpeechRecognizer.ERROR_NO_MATCH,
+                    android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 420L
+                    android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+                    android.speech.SpeechRecognizer.ERROR_CLIENT -> 1050L
+                    else -> (950L * overlayActiveErrors).coerceAtMost(3200L)
+                }
+                scheduleOverlayAutoListen(delayMs)
+                return
+            }
             if (shouldRestartWake && settings.value.wakeWordEnabled) {
                 _voiceState.value = VoiceListenState.WakeListening
                 mainHandler.postDelayed({
@@ -294,15 +372,26 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
         override fun onSpeakingStateChanged(speaking: Boolean) {
             if (speaking) {
+                cancelOverlayAutoListen()
                 _voiceState.value = VoiceListenState.Speaking
             } else {
                 _speakingMessageId.value = null
+                overlayActiveErrors = 0
                 if (awaitingCommandAfterWake) {
                     awaitingCommandAfterWake = false
+                    userPausedOverlayMic = false
                     _voiceState.value = VoiceListenState.ActiveListening
                     mainHandler.postDelayed({
                         voiceController?.startListening(settings.value.language, wakeMode = false)
-                    }, 220L)
+                    }, 240L)
+                } else if (_showAssistantOverlay.value &&
+                    _overlayAutoVoice.value &&
+                    !userPausedOverlayMic &&
+                    hasMicPermissionInternal()
+                ) {
+                    // Hands-free Gemini Live loop inside floating overlay: auto-listen after speaking!
+                    _voiceState.value = VoiceListenState.ActiveListening
+                    scheduleOverlayAutoListen(380L)
                 } else if (_voiceState.value is VoiceListenState.Speaking) {
                     if (settings.value.wakeWordEnabled) {
                         _voiceState.value = VoiceListenState.WakeListening
@@ -398,10 +487,34 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openAssistantOverlay() {
         _showAssistantOverlay.value = true
+        userPausedOverlayMic = false
+        overlayActiveErrors = 0
+        if (_overlayAutoVoice.value &&
+            hasMicPermissionInternal() &&
+            _voiceState.value !is VoiceListenState.Speaking &&
+            _voiceState.value !is VoiceListenState.Processing &&
+            _voiceState.value !is VoiceListenState.ActiveListening
+        ) {
+            scheduleOverlayAutoListen(280L)
+        }
     }
 
     fun dismissAssistantOverlay() {
         _showAssistantOverlay.value = false
+        cancelOverlayAutoListen()
+        if (_voiceState.value is VoiceListenState.ActiveListening) {
+            voiceController?.stopListening()
+            if (settings.value.wakeWordEnabled && hasMicPermissionInternal()) {
+                _voiceState.value = VoiceListenState.WakeListening
+                mainHandler.postDelayed({
+                    if (settings.value.wakeWordEnabled && !_showAssistantOverlay.value) {
+                        voiceController?.startListening(settings.value.language, wakeMode = true)
+                    }
+                }, 400L)
+            } else {
+                _voiceState.value = VoiceListenState.Idle
+            }
+        }
     }
 
     fun refreshPermissionsState() {
@@ -621,14 +734,19 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun startSingleVoiceCommand() {
         cloudSpeakJob?.cancel()
+        cancelOverlayAutoListen()
         awaitingCommandAfterWake = false
+        userPausedOverlayMic = false
+        overlayActiveErrors = 0
         voiceController?.stopSpeaking()
         voiceController?.startListening(settings.value.language, wakeMode = false)
     }
 
     fun stopVoice() {
         cloudSpeakJob?.cancel()
+        cancelOverlayAutoListen()
         awaitingCommandAfterWake = false
+        userPausedOverlayMic = true
         voiceController?.stopListening()
         voiceController?.stopSpeaking()
         _partialTranscript.value = ""
@@ -1733,15 +1851,44 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openOverlayPermission() {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            // Try direct Goldy overlay page first; if OEM hides/blocks it, fall back to full list / App Info
             runCatching {
                 val intent = android.content.Intent(
                     android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:${context.packageName}")
                 ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
                 context.startActivity(intent)
+                _toastMessage.value = "Option missing? Open App Info → ⋮ → Allow restricted settings."
             }.onFailure {
-                _toastMessage.value = "Open Phone Settings → Apps → Goldy → Display over other apps."
+                openOverlayAppListSettings()
             }
+        }
+    }
+
+    fun openOverlayAppListSettings() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            runCatching {
+                val intent = android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION
+                ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+                context.startActivity(intent)
+                _toastMessage.value = "List mein 'Goldy' dhundho aur Allow ON karo!"
+            }.onFailure {
+                openAppInfoSettings()
+            }
+        }
+    }
+
+    fun openAppInfoSettings() {
+        runCatching {
+            val intent = android.content.Intent(
+                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}")
+            ).apply { addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK) }
+            context.startActivity(intent)
+            _toastMessage.value = "Top-right ⋮ → Allow restricted settings → phir Display over other apps ON karo!"
+        }.onFailure {
+            _toastMessage.value = "Open Phone Settings → Apps → Goldy → Display over other apps."
         }
     }
 
