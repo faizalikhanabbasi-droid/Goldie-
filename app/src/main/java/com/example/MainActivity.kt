@@ -830,7 +830,7 @@ fun GoldyApp(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .navigationBarsPadding()
-                        .padding(end = 14.dp, bottom = 92.dp)
+                        .padding(end = 14.dp, bottom = 172.dp)
                 )
             }
 

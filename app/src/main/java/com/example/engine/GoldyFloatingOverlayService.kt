@@ -167,7 +167,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
 
     private val autoRelistenRunnable = Runnable {
         autoRelistenPending = false
-        if (isRunning && isPillExpanded && autoVoiceMode && !userPausedMic && !isListening && !isSpeaking) {
+        if (isRunning && isPillExpanded && autoVoiceMode && !userPausedMic && !isListening && !isSpeaking && !VoiceEchoGuard.isSpeakingNow) {
             startListening(wakeMode = false)
         }
     }
@@ -317,6 +317,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
                     isSpeaking = true
+                    VoiceEchoGuard.markSpeakingStarted(replyTextView?.text?.toString().orEmpty())
                     mainHandler.post {
                         statusTextView?.text = "Speaking… (auto-mic after)"
                     }
@@ -324,12 +325,13 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
 
                 override fun onDone(utteranceId: String?) {
                     isSpeaking = false
+                    VoiceEchoGuard.markSpeakingEnded()
                     mainHandler.post {
                         if (isPillExpanded && autoVoiceMode && !userPausedMic) {
                             statusTextView?.text = "Listening again…"
-                            scheduleAutoRelisten(420L)
+                            scheduleAutoRelisten(1250L)
                         } else if (!isAppInForeground) {
-                            scheduleWakeRestart(600L)
+                            scheduleWakeRestart(1250L)
                         }
                     }
                 }
@@ -337,22 +339,24 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                 @Deprecated("Deprecated in Java")
                 override fun onError(utteranceId: String?) {
                     isSpeaking = false
+                    VoiceEchoGuard.markSpeakingEnded()
                     mainHandler.post {
                         if (isPillExpanded && autoVoiceMode && !userPausedMic) {
-                            scheduleAutoRelisten(550L)
+                            scheduleAutoRelisten(1100L)
                         } else if (!isAppInForeground) {
-                            scheduleWakeRestart(900L)
+                            scheduleWakeRestart(1200L)
                         }
                     }
                 }
 
                 override fun onError(utteranceId: String?, errorCode: Int) {
                     isSpeaking = false
+                    VoiceEchoGuard.markSpeakingEnded()
                     mainHandler.post {
                         if (isPillExpanded && autoVoiceMode && !userPausedMic) {
-                            scheduleAutoRelisten(550L)
+                            scheduleAutoRelisten(1100L)
                         } else if (!isAppInForeground) {
-                            scheduleWakeRestart(900L)
+                            scheduleWakeRestart(1200L)
                         }
                     }
                 }
@@ -644,9 +648,9 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         // Full scrollable reply text (never truncated mid-word!)
         val replyView = TextView(this).apply {
             text = when (cfg.language) {
-                AssistantLanguage.HINDI -> "नमस्ते ${cfg.userName}! Screen दबाकर स्क्रीन शेयर करें या Speak दबाएँ — 'type ...', 'Instagram', 'CapCut' बोल सकते हैं।"
-                AssistantLanguage.HINGLISH -> "Salam ${cfg.userName}! Screen tap karke screen share/read karo ya Speak dabao — auto-type, tap, scroll, Instagram, CapCut aur 3D Studio sab ready hai."
-                AssistantLanguage.ENGLISH -> "Hi ${cfg.userName}! Tap Screen to share/read your screen, or Speak for auto-type, tap, scroll, Instagram & 3D Studio."
+                AssistantLanguage.HINDI -> "नमस्ते ${cfg.userName} सर! Screen दबाकर स्क्रीन शेयर करें या Speak दबाएँ — मैं आपकी सेवा में हूँ।"
+                AssistantLanguage.HINGLISH -> "Ji ${cfg.userName} Sir! Screen tap karke screen share/read karein ya Speak dabayein — auto-type, coding, 3D Studio sab ready hai Sir."
+                AssistantLanguage.ENGLISH -> "At your service, ${cfg.userName} Sir! Tap Screen to share/read, or Speak for auto-type, coding & 3D Studio."
             }
             setTextColor(Color.parseColor("#FFF8FAFC"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -854,6 +858,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun startListening(wakeMode: Boolean = false) {
+        if (isSpeaking || VoiceEchoGuard.isSpeakingNow) return
         // Release main app's recognizer/TTS before opening the overlay mic
         if (!wakeMode) {
             GoldyVoiceController.releaseActiveVoiceHardware()
@@ -960,6 +965,15 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                             ?.firstOrNull()
                             ?.trim()
                             .orEmpty()
+                        // Anti-echo shield: ignore Goldy's own voice picked up by the mic
+                        if (spoken.isNotBlank() && VoiceEchoGuard.isSelfEcho(spoken)) {
+                            if (sessionWakeMode) {
+                                scheduleWakeRestart(550L)
+                            } else if (isPillExpanded && autoVoiceMode && !userPausedMic) {
+                                scheduleAutoRelisten(550L)
+                            }
+                            return
+                        }
                         if (sessionWakeMode) {
                             val (hasWake, remainder) = localEngine.stripWakeWord(spoken, cfg.wakeWord)
                             if (!hasWake) {
@@ -972,11 +986,11 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                             if (remainder.isBlank()) {
                                 val targetAgent = localEngine.detectWakeTargetAgent(spoken)
                                 val greet = if (targetAgent != null && targetAgent != SquadAgentId.GOLDY) {
-                                    "${targetAgent.displayName} online! Bolo ${cfg.userName}, kya kaam hai?"
+                                    "Ji ${cfg.userName} Sir! ${targetAgent.displayName} online hai, hukum karein."
                                 } else {
                                     localEngine.wakeReply(cfg.userName, cfg.language, cfg.voiceTone)
                                 }
-                                showAndSpeak(greet, "Wake Activated • ${targetAgent?.displayName ?: "Goldy"}")
+                                showAndSpeak(greet, "Wake • ${targetAgent?.displayName ?: "Goldy"}")
                             } else {
                                 handleOverlayCommand(spoken)
                             }
@@ -984,7 +998,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                             if (spoken.isNotBlank()) {
                                 handleOverlayCommand(spoken)
                             } else if (isPillExpanded && autoVoiceMode && !userPausedMic) {
-                                statusTextView?.text = "Auto-Voice waiting… bolo ${cfg.userName}"
+                                statusTextView?.text = "Auto-Voice waiting… boliye ${cfg.userName} Sir"
                                 scheduleAutoRelisten(420L)
                             } else {
                                 micButtonView?.text = "Speak"
@@ -1224,13 +1238,15 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         if (cfg.autoSpeakEnabled && ttsReady) {
             GoldyVoiceController.releaseActiveVoiceHardware()
             isSpeaking = true
+            val spokenShort = reply.replace(Regex("[*_`#]"), "").take(320)
+            VoiceEchoGuard.markSpeakingStarted(spokenShort)
             cancelAutoRelisten()
             mainHandler.postDelayed({
                 applyTtsLocale()
-                val spokenShort = reply.replace(Regex("[*_`#]"), "").take(320)
                 val queued = tts?.speak(spokenShort, TextToSpeech.QUEUE_FLUSH, null, "goldy_overlay_tts")
                 if (queued == TextToSpeech.ERROR) {
                     isSpeaking = false
+                    VoiceEchoGuard.markSpeakingEnded()
                     if (isPillExpanded && autoVoiceMode && !userPausedMic) scheduleAutoRelisten(700L)
                 }
             }, 180L)

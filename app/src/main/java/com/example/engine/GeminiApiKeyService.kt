@@ -246,7 +246,7 @@ class GeminiApiKeyService(context: Context) {
                     if (!line.startsWith("data:")) continue
                     val payload = line.removePrefix("data:").trim()
                     if (payload.isEmpty() || payload == "[DONE]") continue
-                    val delta = extractText(JSONObject(payload))
+                    val delta = extractText(JSONObject(payload), trim = false)
                     if (delta.isNotEmpty()) {
                         sb.append(delta)
                         onPartial.invoke(sb.toString())
@@ -295,7 +295,7 @@ class GeminiApiKeyService(context: Context) {
             "quota" in msg || "timeout" in msg || "exceeded" in msg
     }
 
-    private fun extractText(response: JSONObject): String {
+    private fun extractText(response: JSONObject, trim: Boolean = true): String {
         val candidates = response.optJSONArray("candidates") ?: return ""
         val sb = StringBuilder()
         for (i in 0 until candidates.length()) {
@@ -305,7 +305,7 @@ class GeminiApiKeyService(context: Context) {
                 if (text.isNotEmpty()) sb.append(text)
             }
         }
-        return sb.toString().trim()
+        return if (trim) sb.toString().trim() else sb.toString()
     }
 
     private fun inlinePart(response: JSONObject, kind: String): JSONObject? {

@@ -58,6 +58,8 @@ import com.example.engine.PhoneConnectorManager
 import com.example.engine.PhoneUseParser
 import com.example.engine.PhoneUseSafetyGuard
 import com.example.engine.PhoneUseUiState
+import com.example.engine.ProCodingEngine
+import com.example.engine.VoiceEchoGuard
 import android.graphics.Bitmap
 import android.net.Uri
 import com.example.engine.AttachmentHelper
@@ -257,6 +259,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
             _overlayAutoVoice.value &&
             !userPausedOverlayMic &&
             hasMicPermissionInternal() &&
+            !VoiceEchoGuard.isSpeakingNow &&
             _voiceState.value !is VoiceListenState.Speaking &&
             _voiceState.value !is VoiceListenState.Processing &&
             voiceController?.isCurrentlyListening() != true
@@ -382,24 +385,26 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     userPausedOverlayMic = false
                     _voiceState.value = VoiceListenState.ActiveListening
                     mainHandler.postDelayed({
-                        voiceController?.startListening(settings.value.language, wakeMode = false)
-                    }, 240L)
+                        if (!VoiceEchoGuard.isSpeakingNow) {
+                            voiceController?.startListening(settings.value.language, wakeMode = false)
+                        }
+                    }, 1250L)
                 } else if (_showAssistantOverlay.value &&
                     _overlayAutoVoice.value &&
                     !userPausedOverlayMic &&
                     hasMicPermissionInternal()
                 ) {
-                    // Hands-free Gemini Live loop inside floating overlay: auto-listen after speaking!
+                    // Hands-free Gemini Live loop inside floating overlay: wait 1.25s echo cooldown after speaking!
                     _voiceState.value = VoiceListenState.ActiveListening
-                    scheduleOverlayAutoListen(380L)
+                    scheduleOverlayAutoListen(1250L)
                 } else if (_voiceState.value is VoiceListenState.Speaking) {
                     if (settings.value.wakeWordEnabled) {
                         _voiceState.value = VoiceListenState.WakeListening
                         mainHandler.postDelayed({
-                            if (settings.value.wakeWordEnabled) {
+                            if (settings.value.wakeWordEnabled && !VoiceEchoGuard.isSpeakingNow) {
                                 voiceController?.startListening(settings.value.language, wakeMode = true)
                             }
-                        }, 450L)
+                        }, 1250L)
                     } else {
                         _voiceState.value = VoiceListenState.Idle
                     }
@@ -808,6 +813,19 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun handleSpokenTranscript(text: String, wasWakeMode: Boolean) {
         val cfg = settings.value
+        // Multi-layer anti-echo shield: silently drop Goldy's own TTS voice picked up by the mic
+        if (VoiceEchoGuard.isSelfEcho(text)) {
+            if (_showAssistantOverlay.value && _overlayAutoVoice.value && !userPausedOverlayMic) {
+                scheduleOverlayAutoListen(550L)
+            } else if (wasWakeMode && cfg.wakeWordEnabled) {
+                mainHandler.postDelayed({
+                    if (settings.value.wakeWordEnabled && !VoiceEchoGuard.isSpeakingNow) {
+                        voiceController?.startListening(cfg.language, wakeMode = true)
+                    }
+                }, 550L)
+            }
+            return
+        }
         val (hasWake, remainder) = localEngine.stripWakeWord(text, cfg.wakeWord)
         val wakeAgent = localEngine.detectWakeTargetAgent(text)
 
@@ -815,10 +833,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
             if (!hasWake) {
                 // Keep looping in passive wake word mode silently
                 mainHandler.postDelayed({
-                    if (settings.value.wakeWordEnabled && _voiceState.value !is VoiceListenState.Speaking) {
+                    if (settings.value.wakeWordEnabled && !VoiceEchoGuard.isSpeakingNow && _voiceState.value !is VoiceListenState.Speaking) {
                         voiceController?.startListening(cfg.language, wakeMode = true)
                     }
-                }, 350L)
+                }, 400L)
                 return
             }
             voiceController?.playWakeChime()
@@ -828,13 +846,13 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
             _showAssistantOverlay.value = true
             if (remainder.isBlank()) {
                 val reply = if (wakeAgent != null && wakeAgent != SquadAgentId.GOLDY) {
-                    "${wakeAgent.displayName} online! Bolo ${cfg.userName}, main sun raha hoon."
+                    "Ji ${cfg.userName} Sir! ${wakeAgent.displayName} online hai, hukum karein."
                 } else {
                     localEngine.wakeReply(cfg.userName, cfg.language, cfg.voiceTone)
                 }
                 viewModelScope.launch {
                     repository.addMessage("user", text, cfg.language.code, "LOCAL")
-                    val savedId = repository.addMessage("goldy", reply, cfg.language.code, "LOCAL", "Wake Word • ${wakeAgent?.displayName ?: "Goldy"}")
+                    val savedId = repository.addMessage("goldy", reply, cfg.language.code, (wakeAgent ?: SquadAgentId.GOLDY).code, "Wake")
                     if (cfg.autoSpeakEnabled) {
                         awaitingCommandAfterWake = true
                         speakWithTone(reply, messageId = savedId)
@@ -933,7 +951,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
             )
 
             val enabledSkills = repository.getEnabledSkills()
-            val routedAgent = AiSquadManager.routeTask(effectiveQuery)
+            val routedAgent = AiSquadManager.routeTask(effectiveQuery, _squadState.value.activeAgent)
+            if (routedAgent != _squadState.value.activeAgent) {
+                selectSquadAgent(routedAgent)
+            }
             val lowerCmd = effectiveQuery.lowercase()
 
             if (attachment == null) {
@@ -1031,7 +1052,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                         text = localOutcome.reply,
                         languageCode = cfg.language.code,
                         engineBadge = routedAgent.code,
-                        connectorAction = localOutcome.actionLabel ?: "${routedAgent.displayName} • ${localOutcome.engineBadge}"
+                        connectorAction = localOutcome.actionLabel ?: localOutcome.engineBadge
                     )
                     if (cfg.autoSpeakEnabled) {
                         speakWithTone(localOutcome.reply, messageId = savedId)
@@ -1172,7 +1193,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                                 text = reply,
                                 languageCode = cfg.language.code,
                                 engineBadge = routedAgent.code,
-                                connectorAction = liveWebSource ?: "${routedAgent.displayName} • GEMINI"
+                                connectorAction = liveWebSource ?: if (ProCodingEngine.isCodingQuery(effectiveQuery)) "Pro Code" else "Gemini"
                             )
                             if (cfg.autoSpeakEnabled) {
                                 speakWithTone(reply, messageId = savedId)
@@ -1202,7 +1223,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                         text = liveWebReadable,
                         languageCode = cfg.language.code,
                         engineBadge = routedAgent.code,
-                        connectorAction = liveWebSource ?: "${routedAgent.displayName} • LIVE WEB"
+                        connectorAction = liveWebSource ?: "Live Web"
                     )
                     if (cfg.autoSpeakEnabled) {
                         speakWithTone(liveWebReadable.take(360), messageId = savedId)
@@ -1210,6 +1231,27 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                         _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
                     }
                     return@launch
+                }
+
+                // Offline / fallback J.A.R.V.I.S. Pro Coding Engine for runnable code & Bug Doctor
+                if (routedAgent == SquadAgentId.JARVIS && ProCodingEngine.isCodingQuery(effectiveQuery)) {
+                    val proCode = ProCodingEngine.tryGenerateOfflineProSolution(effectiveQuery, cfg.userName)
+                    if (proCode != null) {
+                        recordSquadTask(SquadAgentId.JARVIS, effectiveQuery, "PRO CODE")
+                        val savedId = repository.addMessage(
+                            role = "goldy",
+                            text = proCode,
+                            languageCode = cfg.language.code,
+                            engineBadge = "JARVIS",
+                            connectorAction = "Pro Code"
+                        )
+                        if (cfg.autoSpeakEnabled) {
+                            speakWithTone("Ji ${cfg.userName} Sir, J.A.R.V.I.S. ne complete code ready kar diya hai.", messageId = savedId)
+                        } else {
+                            _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+                        }
+                        return@launch
+                    }
                 }
 
                 // Surface missing cloud config honestly when neither Firebase nor Gemini API key is set
@@ -1276,6 +1318,27 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
 
+            // J.A.R.V.I.S. Pro Coding Engine works 100% offline too!
+            if (routedAgent == SquadAgentId.JARVIS && ProCodingEngine.isCodingQuery(effectiveQuery)) {
+                val proCode = ProCodingEngine.tryGenerateOfflineProSolution(effectiveQuery, cfg.userName)
+                if (proCode != null) {
+                    recordSquadTask(SquadAgentId.JARVIS, effectiveQuery, "PRO CODE")
+                    val savedId = repository.addMessage(
+                        role = "goldy",
+                        text = proCode,
+                        languageCode = cfg.language.code,
+                        engineBadge = "JARVIS",
+                        connectorAction = "Pro Code"
+                    )
+                    if (cfg.autoSpeakEnabled) {
+                        speakWithTone("Ji ${cfg.userName} Sir, code ready hai.", messageId = savedId)
+                    } else {
+                        _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+                    }
+                    return@launch
+                }
+            }
+
             val isHybrid = cfg.engineMode == EngineMode.HYBRID
             val fallbackReply = localEngine.fallbackReply(
                 userName = cfg.userName,
@@ -1284,7 +1347,13 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 isHybrid = isHybrid,
                 voiceTone = cfg.voiceTone
             )
-            val savedId = repository.addMessage("goldy", fallbackReply, cfg.language.code, if (isHybrid) "HYBRID" else "LOCAL")
+            val savedId = repository.addMessage(
+                "goldy",
+                fallbackReply,
+                cfg.language.code,
+                routedAgent.code,
+                if (isHybrid) "Offline" else "Local"
+            )
             if (cfg.autoSpeakEnabled) {
                 speakWithTone(fallbackReply, messageId = savedId)
             } else {
@@ -1300,6 +1369,8 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     private fun speakWithTone(text: String, messageId: Long? = null) {
         cloudSpeakJob?.cancel()
         voiceController?.stopSpeaking()
+        // Lock echo shield immediately even while cloud TTS audio is still being fetched
+        VoiceEchoGuard.markSpeakingStarted(text)
         _speakingMessageId.value = messageId
         val cfg = settings.value
         val useCloudVoice = cfg.useAiFemaleVoice &&

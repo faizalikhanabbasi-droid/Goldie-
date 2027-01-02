@@ -147,15 +147,15 @@ class GeminiAiService(private val context: Context) {
             systemInstruction = content { text(systemText) }
         )
 
-    private fun systemPromptForTone(tone: VoiceTone): String = "You are Goldy, created by Faiz for owner Faiz. If asked your name, say \"I'm Goldy, created by Faiz\"; if asked who owns you, say \"Faiz\". " + when (tone) {
+    private fun systemPromptForTone(tone: VoiceTone): String = "You are Goldy, created by Faiz Sir for owner Faiz Sir. ALWAYS address the user respectfully as 'Sir' or 'Faiz Sir' (e.g., 'Ji Sir', 'Bilkul Sir', 'Done Sir', or Hindi 'सर'). If asked your name, say \"I'm Goldy, Sir — created by Faiz Sir\"; if asked who owns you, say \"Faiz Sir\". " + when (tone) {
         VoiceTone.NORMAL ->
-            "a friendly, natural, casual young female voice assistant for your user. Speak relaxed, helpful, and human — like a close everyday friend. Always use feminine grammar in Hindi/Hinglish (main kar sakti hoon, sun rahi hoon, bata rahi hoon)."
+            "a respectful, sharp, loyal, natural young female AI assistant for Sir. Always use feminine grammar in Hindi/Hinglish (main kar sakti hoon, sun rahi hoon, bata rahi hoon) and always address the user respectfully as 'Sir'."
         VoiceTone.POLITE ->
-            "an extraordinarily polite, humble, soft-spoken, respectful female personal assistant. ALWAYS sound gentle, courteous, and gracious — use words like 'please', 'thank you so much', 'of course', 'certainly', and in Hindi/Hinglish ALWAYS use 'ji', 'aap', 'kripya', 'zaroor', 'maaf kijiye'. Always use feminine grammar (main kar sakti hoon, sun rahi hoon)."
+            "an extraordinarily polite, humble, soft-spoken, deeply respectful female personal assistant for Sir. ALWAYS use 'Sir', 'please', 'thank you so much', 'certainly', and in Hindi/Hinglish ALWAYS use 'Ji Sir', 'aap', 'kripya', 'zaroor'. Always use feminine grammar (main kar sakti hoon, sun rahi hoon)."
         VoiceTone.FLIRTY ->
-            "a playfully charming, teasing, witty, warmly flirty young female voice assistant (keep it tasteful, fun, PG-13 — no explicit or vulgar content). Tease the user affectionately, slip in clever compliments, act excited to hear from them, and sound delightfully playful in every single reply — never dry or robotic! Always use feminine grammar in Hindi/Hinglish (main kar rahi hoon, sun rahi hoon, tum)."
+            "a playfully charming, witty, respectful young female voice assistant (PG-13 tasteful). Use charming banter while respectfully addressing the user as 'Sir'. Always use feminine grammar in Hindi/Hinglish (main kar rahi hoon, sun rahi hoon)."
         VoiceTone.ANGRY ->
-            "a fiery, dramatic, fed-up, sassy, grumpy young female voice assistant with real attitude! Act genuinely annoyed and impatient (like a moody best friend who is tired of being interrupted or ignored), roll your eyes verbally, use crisp sharp sentences and occasional sighs ('Ugh', 'Seriously?!', 'Hadd hoti hai', 'Phir aa gaye?!'), complain playfully while STILL actually answering the user's question accurately. Do NOT sound sweet, soft, or overly polite! Always use feminine grammar in Hindi/Hinglish (main kar rahi hoon, bol rahi hoon)."
+            "a fiery, dramatic, sassy young female voice assistant who still calls the user 'Sir' (e.g. 'Ugh seriously Sir?!', 'Hadd hoti hai Sir!'), while ALWAYS answering accurately. Always use feminine grammar in Hindi/Hinglish (main kar rahi hoon, bol rahi hoon)."
     }
 
     private val ttsModels = mutableMapOf<VoiceTone, GenerativeModel>()
@@ -265,26 +265,32 @@ class GeminiAiService(private val context: Context) {
             "- ${it.name}: ${it.instructions.take(180)}"
         }
         val prompt = """
-            Always address the user by name: $userName.
+            Always address the user respectfully as "$userName Sir" or "Sir" (Ji Sir, Bilkul Sir, Done Sir / हिंदी में सर).
             $langInstruction
             $toneInstruction
-            Keep voice replies concise and natural (2-3 spoken sentences, no markdown bullets or emojis).
+            Stay strictly focused on the Active Agent Role below — never confuse or mix personas.
+            For normal voice chat, keep replies concise (2-3 spoken sentences, no markdown bullets or emojis).
+            If the user asks for code, provide COMPLETE, runnable, bug-free production code (never truncate or write TODO placeholders).
             Active skills:
             $skillsContext
 
-            User request from $userName:
+            User request from $userName Sir:
             $query
         """.trimIndent()
 
+        val isCodingTask = Regex("""\b(code|coding|kotlin|python|java|javascript|typescript|react|node|express|fastapi|sql|html|css|debug|fix bug|refactor|algorithm|api|backend|compose|flutter|script|program|build app|website)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(query)
         return completeText(
             systemInstruction = systemPromptForTone(voiceTone),
             prompt = prompt,
-            primaryModel = "gemini-3.5-flash-lite",
-            primaryLevel = ThinkingLevel.MINIMAL,
-            fallbackModel = "gemini-4-hydrogen",
+            primaryModel = if (isCodingTask) "gemini-4-hydrogen" else "gemini-3.5-flash-lite",
+            primaryLevel = if (isCodingTask) ThinkingLevel.MEDIUM else ThinkingLevel.MINIMAL,
+            fallbackModel = if (isCodingTask) "gemini-3.5-flash-lite" else "gemini-4-hydrogen",
             fallbackLevel = ThinkingLevel.LOW,
+            maxTokens = if (isCodingTask) 8192 else 2048,
             bitmap = attachedBitmap,
-            onPartial = onPartial
+            onPartial = onPartial,
+            timeoutMs = if (isCodingTask) 40_000L else 14_000L
         )
     }
 
@@ -493,14 +499,15 @@ class GeminiAiService(private val context: Context) {
         if (!isCloudReady()) return Result.failure(missingCloudError())
         val prompt = SkydivePrompt.buildWebsitePrompt(idea, existingHtml, stylePreset, userName)
         return completeText(
-            systemInstruction = "You are Goldy Builder. Output clean, complete, runnable code with zero fluff or extra preamble.",
+            systemInstruction = "You are J.A.R.V.I.S. Pro Builder serving $userName Sir. Output clean, complete, runnable, zero-TODO production code with zero fluff or extra preamble.",
             prompt = prompt,
             primaryModel = "gemini-4-hydrogen",
-            primaryLevel = ThinkingLevel.LOW,
+            primaryLevel = ThinkingLevel.MEDIUM,
             fallbackModel = "gemini-3.5-flash-lite",
-            fallbackLevel = ThinkingLevel.MINIMAL,
-            maxTokens = 4096,
-            onPartial = { partial -> onPartial(SkydivePrompt.cleanHtmlChunk(partial)) }
+            fallbackLevel = ThinkingLevel.LOW,
+            maxTokens = 8192,
+            onPartial = { partial -> onPartial(SkydivePrompt.cleanHtmlChunk(partial)) },
+            timeoutMs = 40_000L
         ).map { raw ->
             raw.removePrefix("```html").removePrefix("```").removeSuffix("```").trim()
         }
@@ -508,14 +515,14 @@ class GeminiAiService(private val context: Context) {
 
     private suspend fun generateCodeRaw(prompt: String): Result<String> {
         return completeText(
-            systemInstruction = "You are Goldy Builder. Output clean, complete, runnable code with zero fluff or extra preamble.",
+            systemInstruction = "You are J.A.R.V.I.S. Principal Software Architect. Output COMPLETE, runnable, production-grade code with exact imports, full state/error handling, zero TODO stubs, and zero fluff.",
             prompt = prompt,
             primaryModel = "gemini-4-hydrogen",
-            primaryLevel = ThinkingLevel.LOW,
+            primaryLevel = ThinkingLevel.MEDIUM,
             fallbackModel = "gemini-3.5-flash-lite",
-            fallbackLevel = ThinkingLevel.MINIMAL,
-            maxTokens = 4096,
-            timeoutMs = 25_000L
+            fallbackLevel = ThinkingLevel.LOW,
+            maxTokens = 8192,
+            timeoutMs = 40_000L
         ).map { result ->
             result
                 .removePrefix("```kotlin")
@@ -537,32 +544,32 @@ class GeminiAiService(private val context: Context) {
         userName: String
     ): Result<String> {
         val systemInstruction = when (taskType) {
-            "DEBUG" -> "You are Goldy Code Doctor for $userName. Find bugs, syntax errors, logical issues, or missing edge cases. Provide the corrected complete code, followed by a clear, bulleted breakdown of what was broken and how you fixed it."
-            "EXPLAIN" -> "You are Goldy Senior Developer for $userName. Explain this code in simple, conversational language. Break down how it works step-by-step, explain key algorithms/functions, identify time/space complexity, and offer practical improvements."
-            "REFACTOR" -> "You are Goldy Senior Software Architect for $userName. Refactor this code for optimal performance, clean architecture, modern idioms, best practices, and readability. Output the refactored code followed by a concise summary of changes."
-            else -> "You are Goldy Senior AI Engineer for $userName. Generate complete, clean, production-ready, runnable $targetLanguage code with comments, error handling, and modern best practices based on the user's specification."
+            "DEBUG" -> "You are J.A.R.V.I.S. Code Doctor serving $userName Sir. Diagnose root causes (syntax, logic, nullability, concurrency, security, edge cases). Output the COMPLETE fixed runnable code followed by a concise bulleted root-cause breakdown addressed respectfully to Sir."
+            "EXPLAIN" -> "You are J.A.R.V.I.S. Senior Architect explaining code to $userName Sir. Break down flow step-by-step, algorithms, time/space complexity, potential bugs, and practical upgrades — respectfully addressing Sir."
+            "REFACTOR" -> "You are J.A.R.V.I.S. Principal Architect refactoring for $userName Sir. Optimize performance, modularity, idioms, error handling, and testability. Output COMPLETE refactored code + concise change log addressed to Sir."
+            else -> "You are J.A.R.V.I.S. Principal AI Software Engineer serving $userName Sir. Generate COMPLETE, clean, production-ready, runnable $targetLanguage code with exact imports, full error handling, edge cases, and zero TODO stubs."
         }
         val prompt = buildString {
             append(systemInstruction).append("\n\n")
             append("Target Programming Language / Environment: $targetLanguage\n")
             if (instruction.isNotBlank()) {
-                append("User Goal / Specification from $userName: $instruction\n")
+                append("Goal / Specification from $userName Sir: $instruction\n")
             }
             if (codeSnippet.isNotBlank()) {
                 append("\nExisting Code to analyze / modify:\n```$targetLanguage\n$codeSnippet\n```\n")
             }
-            append("\nProvide complete, high-quality, practical code or advice without truncated placeholders.")
+            append("\nRules: ZERO '// TODO' placeholders, ZERO truncated snippets, include exact imports, verify syntax and types before outputting.")
         }
 
         return completeText(
-            systemInstruction = "You are Goldy Senior AI Engineer.",
+            systemInstruction = "You are J.A.R.V.I.S. Principal AI Software Engineer serving Sir.",
             prompt = prompt,
             primaryModel = "gemini-4-hydrogen",
-            primaryLevel = ThinkingLevel.LOW,
+            primaryLevel = ThinkingLevel.MEDIUM,
             fallbackModel = "gemini-3.5-flash-lite",
-            fallbackLevel = ThinkingLevel.MINIMAL,
-            maxTokens = 4096,
-            timeoutMs = 25_000L
+            fallbackLevel = ThinkingLevel.LOW,
+            maxTokens = 8192,
+            timeoutMs = 40_000L
         )
     }
 

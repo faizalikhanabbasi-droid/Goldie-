@@ -27,6 +27,83 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "GoldyVoiceController"
 
+/**
+ * Shared speaker-to-mic echo shield used by both the main Goldy app and the floating overlay.
+ * Prevents the SpeechRecognizer from transcribing Goldy's own TTS speaker output and
+ * submitting it back as a fake user message ("ye jo bol raha hai woh khud likh raha hai").
+ */
+object VoiceEchoGuard {
+    private const val ECHO_WINDOW_MS = 22_000L
+    private const val MAX_RECENT_REPLIES = 4
+    private val recentLock = Any()
+    private val recentSpoken = ArrayDeque<String>()
+
+    @Volatile
+    var isSpeakingNow: Boolean = false
+        private set
+
+    @Volatile
+    var lastSpokenEndedAtMs: Long = 0L
+        private set
+
+    private fun normalize(text: String): String = text
+        .lowercase()
+        .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+    fun markSpeakingStarted(text: String) {
+        isSpeakingNow = true
+        val norm = normalize(text)
+        if (norm.length >= 6) {
+            synchronized(recentLock) {
+                recentSpoken.removeAll { it == norm }
+                recentSpoken.addLast(norm)
+                while (recentSpoken.size > MAX_RECENT_REPLIES) {
+                    recentSpoken.removeFirst()
+                }
+            }
+        }
+    }
+
+    fun markSpeakingEnded() {
+        isSpeakingNow = false
+        lastSpokenEndedAtMs = System.currentTimeMillis()
+    }
+
+    fun isSelfEcho(heardRaw: String): Boolean {
+        val heardNorm = normalize(heardRaw)
+        if (heardNorm.isBlank()) return false
+        val elapsed = System.currentTimeMillis() - lastSpokenEndedAtMs
+        // Never allow mic text while speaker is actively playing
+        if (isSpeakingNow) return true
+        if (elapsed > ECHO_WINDOW_MS) return false
+
+        val snapshot = synchronized(recentLock) { recentSpoken.toList() }
+        if (snapshot.isEmpty()) return false
+
+        val heardWords = heardNorm.split(" ").filter { it.length >= 2 }
+        for (spoken in snapshot) {
+            if (heardNorm.length >= 12 && (spoken.contains(heardNorm) || heardNorm.contains(spoken))) {
+                return true
+            }
+            if (heardWords.size >= 4) {
+                val spokenWords = spoken.split(" ").filter { it.length >= 2 }.toSet()
+                val matched = heardWords.count { it in spokenWords }
+                if (matched.toDouble() / heardWords.size.toDouble() >= 0.42) {
+                    return true
+                }
+                // Detect any 4-consecutive-word echo snippet
+                for (i in 0..heardWords.size - 4) {
+                    val ngram = "${heardWords[i]} ${heardWords[i + 1]} ${heardWords[i + 2]} ${heardWords[i + 3]}"
+                    if (spoken.contains(ngram)) return true
+                }
+            }
+        }
+        return false
+    }
+}
+
 interface VoiceCallbacks {
     fun onRmsChanged(rmsDb: Float)
     fun onPartialText(text: String)
@@ -184,6 +261,7 @@ class GoldyVoiceController(
     private fun setupProgressListener() {
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
+                VoiceEchoGuard.markSpeakingStarted("")
                 mainHandler.post { callbacks.onSpeakingStateChanged(true) }
             }
 
@@ -193,6 +271,7 @@ class GoldyVoiceController(
                     utteranceId.contains("_final_") ||
                     utteranceId.startsWith("goldy_single")
                 if (isFinal) {
+                    VoiceEchoGuard.markSpeakingEnded()
                     abandonAudioFocus()
                     mainHandler.post { callbacks.onSpeakingStateChanged(false) }
                 }
@@ -200,11 +279,13 @@ class GoldyVoiceController(
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
+                VoiceEchoGuard.markSpeakingEnded()
                 abandonAudioFocus()
                 mainHandler.post { callbacks.onSpeakingStateChanged(false) }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
+                VoiceEchoGuard.markSpeakingEnded()
                 abandonAudioFocus()
                 mainHandler.post { callbacks.onSpeakingStateChanged(false) }
             }
@@ -337,6 +418,11 @@ class GoldyVoiceController(
         mainHandler.post {
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                 callbacks.onListeningError("Speech recognition service not available on this device.", false)
+                return@post
+            }
+            // Hard anti-echo lock: never open the microphone while Goldy's speaker is still active
+            if (VoiceEchoGuard.isSpeakingNow) {
+                Log.d(TAG, "Ignoring startListening while speaker is actively playing to prevent self-echo")
                 return@post
             }
             // Release floating overlay mic/TTS so Android never returns ERROR_RECOGNIZER_BUSY
@@ -518,6 +604,7 @@ class GoldyVoiceController(
             val sessionCancelled = AtomicBoolean(false)
             playbackCancelled = sessionCancelled
             requestAudioFocus()
+            VoiceEchoGuard.markSpeakingStarted(fallbackText.orEmpty())
             callbacks.onSpeakingStateChanged(true)
 
             val lowerMime = mimeType.lowercase()
@@ -564,6 +651,7 @@ class GoldyVoiceController(
                         if (activeSessionId == sessionId) {
                             releaseMediaPlayer()
                             abandonAudioFocus()
+                            VoiceEchoGuard.markSpeakingEnded()
                             callbacks.onSpeakingStateChanged(false)
                         } else {
                             runCatching { tempFile.delete() }
@@ -577,6 +665,7 @@ class GoldyVoiceController(
                             if (!fallbackText.isNullOrBlank()) {
                                 speak(fallbackText)
                             } else {
+                                VoiceEchoGuard.markSpeakingEnded()
                                 callbacks.onSpeakingStateChanged(false)
                             }
                         } else {
@@ -730,6 +819,7 @@ class GoldyVoiceController(
                 applyTtsConfig()
             }
             requestAudioFocus()
+            VoiceEchoGuard.markSpeakingStarted(naturalSpeech)
 
             val chunks = splitIntoSpeechChunks(naturalSpeech)
             if (chunks.isEmpty()) {
@@ -789,6 +879,7 @@ class GoldyVoiceController(
             stopPlaybackOnly()
             runCatching { tts?.stop() }
             abandonAudioFocus()
+            VoiceEchoGuard.markSpeakingEnded()
             callbacks.onSpeakingStateChanged(false)
         }
     }

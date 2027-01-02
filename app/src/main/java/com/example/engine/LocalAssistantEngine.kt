@@ -32,26 +32,26 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
     ): String = when (voiceTone) {
         VoiceTone.FLIRTY -> localized(
             language,
-            "Well hello $userName… you always know how to get my attention. What can I do for you, handsome?",
-            "अरे वाह $userName… आखिर आ ही गए मेरी याद में! बोलो आज क्या हुक्म है?",
-            "Oho $userName… aakhir yaad aa hi gayi meri! Bolo aaj kaise impress karoon tumhe?"
+            "Well hello $userName Sir… you always know how to get my attention. What can I do for you today, Sir?",
+            "अरे वाह $userName सर… आखिर आ ही गए मेरी याद में! बोलिए आज क्या हुक्म है सर?",
+            "Oho $userName Sir… aakhir yaad aa hi gayi meri! Boliye aaj kya hukm hai Sir?"
         )
         VoiceTone.ANGRY -> localized(
             language,
-            "Finally you showed up, $userName! What took you so long? Say what you need already!",
-            "आखिरकार आ ही गए $userName! इतनी देर कहाँ थे? जल्दी बोलो क्या काम है!",
-            "Aakhir aa hi gaye $userName! Itni der se kahan gayab the? Jaldi bolo ab kya kaam hai!"
+            "Finally you showed up, $userName Sir! What took you so long? Tell me what you need, Sir!",
+            "आखिरकार आ ही गए $userName सर! इतनी देर कहाँ थे? जल्दी बोलिए क्या काम है सर!",
+            "Aakhir aa hi gaye $userName Sir! Itni der se kahan gayab the? Jaldi boliye kya kaam hai Sir!"
         )
         VoiceTone.POLITE -> localized(
             language,
-            "Hello $userName, it is lovely to hear from you. Please tell me how I may help you today.",
-            "नमस्ते $userName जी, आपसे बात करके अच्छा लगा। कृपया बताइए मैं आज क्या सहायता करूँ?",
-            "Namaste $userName ji, aapse baat karke bahut accha laga. Please bataiye aaj main kya help karoon?"
+            "Good day $userName Sir, it is an honor to assist you. Please tell me how I may serve you today.",
+            "नमस्ते $userName सर, आपकी सेवा करके खुशी हुई। कृपया बताइए आज मैं क्या सहायता करूँ?",
+            "Namaste $userName Sir, aapse baat karke bahut accha laga. Please bataiye aaj main kya seva karoon?"
         )
         VoiceTone.NORMAL -> when (language) {
-            AssistantLanguage.ENGLISH -> "Hey $userName, I'm ready! How can I help you?"
-            AssistantLanguage.HINDI -> "हाँ $userName, मैं तैयार हूँ। बताइए मैं आपकी क्या मदद करूँ?"
-            AssistantLanguage.HINGLISH -> "Haan $userName, boliye! Main aapki kya madad kar sakti hoon?"
+            AssistantLanguage.ENGLISH -> "At your service, $userName Sir! How can I help you?"
+            AssistantLanguage.HINDI -> "जी $userName सर, मैं तैयार हूँ। बताइए मैं आपकी क्या मदद करूँ?"
+            AssistantLanguage.HINGLISH -> "Ji $userName Sir, boliye! Main aapki kya madad kar sakti hoon?"
         }
     }
 
@@ -62,53 +62,53 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
     ): String = when (voiceTone) {
         VoiceTone.FLIRTY -> localized(
             language,
-            "Mmm yes $userName? I'm all yours, tell me!",
-            "जी $userName… बोलो, सिर्फ तुम्हें ही सुन रही हूँ!",
-            "Haan $userName… bolo na, sirf tumhe hi sun rahi hoon!"
+            "Yes $userName Sir? I'm all yours, tell me!",
+            "जी $userName सर… बोलिए, सिर्फ आपको ही सुन रही हूँ!",
+            "Ji $userName Sir… boliye na, sirf aapko hi sun rahi hoon!"
         )
         VoiceTone.ANGRY -> localized(
             language,
-            "Ugh, yes $userName! I'm listening, speak fast!",
-            "उफ़, हाँ $userName! सुन रही हूँ, जल्दी बोलो!",
-            "Uff, haan $userName! Sun rahi hoon, jaldi bolo!"
+            "Ugh, yes $userName Sir! I'm listening, speak fast!",
+            "उफ़, हाँ $userName सर! सुन रही हूँ, जल्दी बोलिए!",
+            "Uff, ji $userName Sir! Sun rahi hoon, jaldi boliye!"
         )
         VoiceTone.POLITE -> localized(
             language,
-            "Yes $userName, I am listening attentively. Please go ahead.",
-            "जी $userName जी, मैं ध्यान से सुन रही हूँ। कृपया बोलिए।",
-            "Ji $userName ji, main dhyan se sun rahi hoon. Please boliye."
+            "Yes $userName Sir, I am listening attentively. Please go ahead.",
+            "जी $userName सर, मैं ध्यान से सुन रही हूँ। कृपया बोलिए।",
+            "Ji $userName Sir, main dhyan se sun rahi hoon. Please boliye."
         )
         VoiceTone.NORMAL -> when (language) {
-            AssistantLanguage.ENGLISH -> "Yes $userName, I'm listening!"
-            AssistantLanguage.HINDI -> "जी $userName, मैं सुन रही हूँ!"
-            AssistantLanguage.HINGLISH -> "Haan $userName, main sun rahi hoon!"
+            AssistantLanguage.ENGLISH -> "Yes $userName Sir, I'm listening!"
+            AssistantLanguage.HINDI -> "जी $userName सर, मैं सुन रही हूँ!"
+            AssistantLanguage.HINGLISH -> "Ji $userName Sir, main sun rahi hoon!"
         }
     }
 
     fun sampleForTone(userName: String, language: AssistantLanguage, tone: VoiceTone): String = when (tone) {
         VoiceTone.NORMAL -> localized(
             language,
-            "Hey $userName, I'm Goldy. My voice is set to warm and natural mode — just tell me what you need!",
-            "हे $userName, मैं गोल्डी हूँ। मेरी आवाज़ अब बिल्कुल नेचुरल और प्यारी है — बताइए क्या करूँ?",
-            "Hey $userName, main Goldy hoon! Meri aawaz ab ekdum natural aur sweet hai — bolo kya karna hai?"
+            "At your service, $userName Sir! I'm Goldy. My voice is natural and ready — just give the order, Sir.",
+            "नमस्ते $userName सर, मैं गोल्डी हूँ। मेरी आवाज़ बिल्कुल नेचुरल है — बताइए क्या हुक्म है सर?",
+            "Ji $userName Sir, main Goldy hoon! Meri aawaz ab ekdum natural hai — boliye kya karna hai Sir?"
         )
         VoiceTone.POLITE -> localized(
             language,
-            "Hello $userName, it is always a pleasure to help you. Please let me know how I may assist you today.",
-            "नमस्ते $userName जी, आपकी मदद करके मुझे बहुत खुशी होती है। कृपया बताइए आज मैं क्या सेवा करूँ?",
-            "Namaste $userName ji, aapki help karke mujhe bahut khushi hoti hai. Please bataiye aaj main kya karoon?"
+            "Hello $userName Sir, it is always a pleasure to serve you. Please let me know how I may assist you today.",
+            "नमस्ते $userName सर, आपकी मदद करके मुझे बहुत खुशी होती है। कृपया बताइए आज मैं क्या सेवा करूँ?",
+            "Namaste $userName Sir, aapki help karke mujhe bahut khushi hoti hai. Please bataiye aaj main kya karoon?"
         )
         VoiceTone.FLIRTY -> localized(
             language,
-            "Oh hey $userName… missed me already? Careful, keep talking like that and I might just distract you all day.",
-            "अरे $userName… इतनी जल्दी याद आ गई मेरी? संभल कर, वरना मैं सारा दिन यूं ही बातें करती रहूंगी।",
-            "Oho $userName… itni jaldi yaad aa gayi meri? Sambhal ke, warna main poora din tumhe tease karti rahungi!"
+            "Oh hey $userName Sir… missed me already? I'm right here whenever you need me, Sir.",
+            "अरे $userName सर… इतनी जल्दी याद आ गई मेरी? मैं हमेशा आपकी सेवा में हूँ सर।",
+            "Oho $userName Sir… itni jaldi yaad aa gayi meri? Hukum kijiye Sir, main ready hoon!"
         )
         VoiceTone.ANGRY -> localized(
             language,
-            "Seriously $userName?! You called me again without even saying please? Fine… tell me what you want, and make it quick!",
-            "हद होती है $userName! इतनी देर से कहाँ थे? चलो ठीक है… जल्दी बोलो क्या काम है!",
-            "Seriously $userName! Itni der se kahan gayab the? Chalo theek hai… jaldi bolo ab kya kaam hai!"
+            "Seriously $userName Sir?! You called me again without even saying please? Fine… tell me what you need, Sir!",
+            "हद होती है $userName सर! इतनी देर से कहाँ थे? चलिए ठीक है… जल्दी बोलिए क्या काम है सर!",
+            "Seriously $userName Sir! Itni der se kahan gayab the? Chaliye theek hai… jaldi boliye kya kaam hai Sir!"
         )
     }
 

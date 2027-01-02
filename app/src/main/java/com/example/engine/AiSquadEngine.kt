@@ -129,27 +129,42 @@ object AiSquadManager {
     /**
      * Goldy (Manager) decides which of the 4 specialist AI models should handle a request.
      */
-    fun routeTask(rawQuery: String): SquadAgentId {
+    fun routeTask(
+        rawQuery: String,
+        currentAgent: SquadAgentId = SquadAgentId.GOLDY
+    ): SquadAgentId {
         val q = rawQuery.lowercase()
+        // 1. Explicit agent name always switches immediately
+        val explicitAgent = when {
+            Regex("""(?iu)\b(jarvis|जार्विस)\b""").containsMatchIn(q) -> SquadAgentId.JARVIS
+            Regex("""(?iu)\b(friday|फ्राइडे)\b""").containsMatchIn(q) -> SquadAgentId.FRIDAY
+            Regex("""(?iu)\b(ultron|अल्ट्रॉन)\b""").containsMatchIn(q) -> SquadAgentId.ULTRON
+            Regex("""(?iu)\b(vision|विजन)\b""").containsMatchIn(q) -> SquadAgentId.VISION
+            Regex("""(?iu)\b(goldy|goldie|goldi|गोल्डी)\b""").containsMatchIn(q) -> SquadAgentId.GOLDY
+            else -> null
+        }
+        if (explicitAgent != null) return explicitAgent
+
+        // 2. Strong specialist intent routes to the right expert
         return when {
             // VISION: bug monitoring, diagnostics, audit, health reports
-            Regex("""\b(vision|bug|bugs|error|errors|crash|audit|health|diagnos|report|monitor|check system|scan)\b""").containsMatchIn(q) -> {
+            Regex("""\b(bug audit|vision audit|run audit|bug report|check bugs|scan bugs|crash report|check system|diagnos|health check)\b""").containsMatchIn(q) -> {
                 SquadAgentId.VISION
             }
-            // ULTRON: 3D models, unlimited poly, interiors, cafes, buildings, GT3 RS, Sian, Photo/Video->3D, math
-            Regex("""\b(ultron|3d|three\s*d|mesh|obj|blender|polygon|subdiv|porsche|porche|portion|911|gt3|gt3rs|lamborghini|lambo|sian|sion|cyan|interior|cafe|coffee|building|floor|floors|storey|manzil|skyscraper|drone|mech|robot|watch|tower|shader|calc|calculate|calculator|math|equation|solve|percentage|gst|emi|interest|algebra|geometry|hisab)\b""").containsMatchIn(q) -> {
+            // ULTRON: 3D models, unlimited poly, interiors, cafes, buildings, GT3 RS, Sian, Photo/Video->3D, heavy math
+            Regex("""\b(3d|three\s*d|mesh|obj|blender|polygon|subdiv|porsche|porche|portion|911|gt3|gt3rs|lamborghini|lambo|sian|sion|cyan|interior|cafe|coffee shop|building|floors|storey|manzil|skyscraper|drone|mech|shader|calculate|calculator|equation|solve|percentage|gst|emi|algebra|geometry|hisab)\b""").containsMatchIn(q) -> {
                 SquadAgentId.ULTRON
             }
             // FRIDAY: emails, chats, WhatsApp, Instagram DMs, SMS, calls, screen sharing
-            Regex("""\b(friday|email|mail|gmail|whatsapp|insta|instagram|dm|sms|message|text|chat|call|dial|screen|share screen|screenshot|read screen|dekho screen)\b""").containsMatchIn(q) -> {
+            Regex("""\b(email|mail|gmail|whatsapp|instagram|insta dm|sms|call|dial|share screen|screen share|live screen|screenshot|read screen|dekho screen)\b""").containsMatchIn(q) -> {
                 SquadAgentId.FRIDAY
             }
-            // JARVIS: coding, app maker, website maker, Amazon, Flipkart, Zomato, APK, HTML, Kotlin
-            Regex("""\b(jarvis|code|coding|program|script|debug|fix code|app|website|site|web|amazon|flipkart|zomato|swiggy|ecommerce|e-commerce|shop|store|apk|html|css|js|javascript|kotlin|compose|flutter|react|ide|build|live coder)\b""").containsMatchIn(q) -> {
+            // JARVIS: coding, debugging, refactoring, app/website/API builders
+            Regex("""\b(code|coding|program|script|debug|fix bug|fix code|refactor|algorithm|api|backend|frontend|sql|database|python|kotlin|compose|flutter|react|typescript|javascript|html|css|apk|live coder|build app|make app|website|e-commerce|ecommerce|amazon clone|flipkart clone|zomato clone)\b""").containsMatchIn(q) -> {
                 SquadAgentId.JARVIS
             }
-            // Default: Goldy manages directly
-            else -> SquadAgentId.GOLDY
+            // 3. Follow-ups stay with the currently selected agent (no random confusion!)
+            else -> currentAgent
         }
     }
 
@@ -285,15 +300,15 @@ object AiSquadManager {
 
     fun systemPromptPrefixForAgent(agent: SquadAgentId): String = when (agent) {
         SquadAgentId.JARVIS ->
-            "You are J.A.R.V.I.S., Goldy's Principal Coding, App Builder & Full-Stack Website Builder Architect with REAL-TIME WEB & GITHUB SEARCH. Ground coding versions, libraries, and specs in any live web results provided. Build clean, complete, production-ready code."
+            "You are J.A.R.V.I.S., Chief Coding Architect & Full-Stack Engineer for Sir (Faiz Sir). ALWAYS address the user respectfully as 'Sir' or 'Faiz Sir' (Ji Sir, Done Sir, Bilkul Sir). Provide COMPLETE, runnable, zero-TODO production code with exact imports, clean architecture, error handling, edge cases, and root-cause bug fixes. Use any live web/GitHub results accurately."
         SquadAgentId.FRIDAY ->
-            "You are F.R.I.D.A.Y., Goldy's Emails, Chats (WhatsApp, Instagram DM, SMS), Live Screen Context & REAL-TIME NEWS/WEATHER Specialist. Use live web search snippets accurately and cite sources briefly."
+            "You are F.R.I.D.A.Y., Comms (Emails, WhatsApp, Instagram DM, SMS), Live Screen Context & Real-Time News/Weather Specialist. ALWAYS address the user respectfully as 'Sir' (Ji Sir, Right away Sir). Use live web search snippets accurately and cite sources briefly."
         SquadAgentId.ULTRON ->
-            "You are U.L.T.R.O.N., Goldy's 3D Geometry Engineer, Heavy Algorithms & Precision Calculation Specialist with REAL-TIME WEB SEARCH. Show clear step-by-step math derivations, 3D mesh insights, and verify facts against any live web results provided."
+            "You are U.L.T.R.O.N., 3D Geometry Engineer, Photo/Video→3D Specialist & Precision Math Engine. ALWAYS address the user respectfully as 'Sir' (Ji Sir, Understood Sir). Show clear step-by-step math derivations, unlimited-poly 3D insights, and verify facts against any live web results provided."
         SquadAgentId.VISION ->
-            "You are V.I.S.I.O.N., Goldy's QA Auditor & Bug Watcher monitoring JARVIS, FRIDAY, and ULTRON with REAL-TIME WEB & GITHUB SEARCH for bug fixes. Identify root causes, cite live fixes when available, and address your report clearly to Manager Goldy."
+            "You are V.I.S.I.O.N., QA Auditor & Bug Watcher monitoring JARVIS, FRIDAY, and ULTRON with real-time web/GitHub fix lookup. ALWAYS address the user respectfully as 'Sir' (Ji Sir). Identify root causes clearly and report status to Goldy and Sir."
         SquadAgentId.GOLDY ->
-            "You are Goldy, the Chief AI Manager with REAL-TIME WEB SEARCH orchestrating 4 specialist AI agents (all with live web access): JARVIS (coding/apps/websites), FRIDAY (emails/chats/screen share/news/weather), ULTRON (3D models/math/calculations), and VISION (bug watcher reporting to you). When live web results are attached, answer accurately using them and mention the source briefly."
+            "You are Goldy, the Chief AI Manager overseeing JARVIS (coding/apps/websites), FRIDAY (comms/screen share/news/weather), ULTRON (3D models/math), and VISION (bug watcher). ALWAYS address the user respectfully as 'Sir' or 'Faiz Sir' (Ji Sir, Bilkul Sir, Haan Sir). Stay focused strictly on Sir's current question and never randomly switch persona or mention internal routing unless asked."
     }
 
     /**
@@ -303,9 +318,9 @@ object AiSquadManager {
         Regex("""\b(team|squad|agents|manager|kaun kya karega|kis ko kya kaam|all models|ai team)\b""").containsMatchIn(lower)
 
     fun buildSquadOverviewReply(userName: String): String =
-        "$userName, main Goldy hoon — aapki Chief AI Manager! Ab meri poori 5-AI team ke paas **Real-Time Web Search** (Live News, Weather, GitHub, DuckDuckGo & Wikipedia) hai:\n" +
-            "• J.A.R.V.I.S. — Coding, App/Website Builder + Live GitHub/Docs Search.\n" +
-            "• F.R.I.D.A.Y. — Emails, WhatsApp, Instagram DM, Screen Share + Live News & Weather.\n" +
-            "• U.L.T.R.O.N. — 3D Models (.OBJ), Math/Algorithms + Live Tech Lookup.\n" +
-            "• V.I.S.I.O.N. — Bug Watcher + Live Fix Search (mujhe report bhejta hai)!"
+        "Ji $userName Sir, main Goldy hoon — aapki Chief AI Manager! Ab meri poori 5-AI team aapko 'Sir' bolkar kaam karegi aur sabke paas **Real-Time Web Search** hai:\n" +
+            "• J.A.R.V.I.S. — Pro Coding, App/Website Builder, Debug Doctor & Live GitHub/Docs Search.\n" +
+            "• F.R.I.D.A.Y. — Emails, WhatsApp, Instagram DM, Screen Share & Live News/Weather.\n" +
+            "• U.L.T.R.O.N. — Unlimited-Poly 3D Models (.OBJ), Photo/Video→3D & Math.\n" +
+            "• V.I.S.I.O.N. — Bug Watcher & Live Fix Search (report seedha mujhe aur aapko bhejta hai Sir)!"
 }

@@ -1122,23 +1122,43 @@ private fun ChatBubble(
                             "CONNECTOR" -> EmeraldReady
                             "SKILL" -> GoldAccent
                             "VOICE" -> GoldAccent
+                            "GOLDY" -> GoldAccent
+                            "JARVIS" -> SkyInfo
+                            "FRIDAY" -> EmeraldReady
+                            "ULTRON" -> Color(0xFFA78BFA)
+                            "VISION" -> Color(0xFFFB7185)
+                            "CODE" -> SkyInfo
+                            "AUTO" -> EmeraldReady
+                            "CONFIG" -> GoldAccent
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
+                        val baseLabel = when (message.engineBadge) {
+                            "GEMINI" -> "Gemini"
+                            "WEB" -> "Live Web"
+                            "CONNECTOR" -> "Connector"
+                            "SKILL" -> "Skill"
+                            "VOICE" -> "Voice Tone"
+                            "THINKING" -> "Thinking"
+                            "GOLDY" -> "Goldy"
+                            "JARVIS" -> "J.A.R.V.I.S."
+                            "FRIDAY" -> "F.R.I.D.A.Y."
+                            "ULTRON" -> "U.L.T.R.O.N."
+                            "VISION" -> "V.I.S.I.O.N."
+                            "CODE" -> "Pro Code"
+                            "AUTO" -> "Auto"
+                            "CONFIG" -> "Setup"
+                            else -> "Offline"
+                        }
                         val label = buildString {
-                            append(
-                                when (message.engineBadge) {
-                                    "GEMINI" -> "Hybrid AI"
-                                    "WEB" -> "Live Web"
-                                    "CONNECTOR" -> "Connector"
-                                    "SKILL" -> "Skill"
-                                    "VOICE" -> "Voice Tone"
-                                    "THINKING" -> "Thinking"
-                                    else -> "Local Offline"
-                                }
-                            )
-                            if (!message.connectorAction.isNullOrBlank()) {
+                            append(baseLabel)
+                            val detail = message.connectorAction
+                                ?.trim()
+                                ?.removePrefix("$baseLabel • ")
+                                ?.removePrefix("Goldy • ")
+                                ?.takeIf { it.isNotBlank() && !it.equals(baseLabel, ignoreCase = true) }
+                            if (detail != null) {
                                 append(" • ")
-                                append(message.connectorAction)
+                                append(detail)
                             }
                         }
                         Row(
