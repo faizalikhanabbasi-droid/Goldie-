@@ -1339,6 +1339,8 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                         "ACCESSIBILITY_SETTINGS" -> openAccessibilitySettings()
                         "DEFAULT_ASSISTANT" -> openDefaultAssistantSettings()
                         "UNLOCK_PHONE" -> _unlockRequestTick.value += 1
+                        "SMART_CONNECT_HUB" -> openSubScreen(SubScreen.SmartConnectHub)
+                        "TERMUX_TERMINAL" -> openSubScreen(SubScreen.TermuxTerminal)
                     }
                     return@launch
                 }

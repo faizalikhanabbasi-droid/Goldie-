@@ -470,6 +470,34 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
                 openSubScreen = "PHONE_USE_AGENT"
             )
         }
+        if (containsAny(lower, "in-app termux", "app termux", "built-in termux", "termux terminal", "linux shell", "python runner", "run python", "termux kholo")) {
+            return LocalCommandOutcome(
+                handled = true,
+                reply = localized(
+                    language,
+                    "Opening In-App Termux Terminal for you, $userName! Run Python scripts, bash commands, and test code right here.",
+                    "In-App Termux Terminal खोल रहा हूँ $userName — यहाँ पाइथन स्क्रिप्ट और शेल कमांड्स चला सकते हैं।",
+                    "Bilkul $userName! In-App Termux Terminal khol raha hoon — yahan python aur linux shell commands run kar sakte ho!"
+                ),
+                engineBadge = "TERMUX",
+                actionLabel = "In-App Termux",
+                openSubScreen = "TERMUX_TERMINAL"
+            )
+        }
+        if (containsAny(lower, "smart connect", "termux", "connect termux", "blender connect", "connect blender", "connect to termux", "connect to blender", "shell bridge", "cli bridge")) {
+            return LocalCommandOutcome(
+                handled = true,
+                reply = localized(
+                    language,
+                    "Opening Smart Connect Hub, $userName! Ready to bridge with Termux, Blender desktop, and Linux CLI.",
+                    "Smart Connect Hub खोल रहा हूँ $userName — Termux और Blender डेस्कटॉप ब्रिज तैयार है।",
+                    "Bilkul $userName! Smart Connect Hub khol raha hoon — Termux aur Blender desktop bridge ready hai!"
+                ),
+                engineBadge = "BRIDGE",
+                actionLabel = "Smart Connect",
+                openSubScreen = "SMART_CONNECT_HUB"
+            )
+        }
         if (containsAny(lower, "live ide", "live coder", "skydive ide", "code live", "live website", "live coding", "raman's cafe", "ramans cafe", "codex", "deepseek", "claude", "jarvis code", "jarvis coding", "jarvis se app", "jarvis build", "emi app", "gst app", "calculator app")) {
             val autoIdea = if (q.trim().length > 10) q.trim() else null
             return LocalCommandOutcome(

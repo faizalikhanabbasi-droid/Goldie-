@@ -72,6 +72,8 @@ sealed interface SubScreen {
     data object VideoStudio : SubScreen
     data class WebAppPlayer(val title: String, val htmlContent: String) : SubScreen
     data class ProjectViewer(val projectId: Long) : SubScreen
+    data object SmartConnectHub : SubScreen
+    data object TermuxTerminal : SubScreen
 }
 
 sealed interface VoiceListenState {

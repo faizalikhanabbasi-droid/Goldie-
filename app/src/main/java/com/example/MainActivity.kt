@@ -14,6 +14,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import com.example.ui.screens.SmartConnectHubScreen
+import com.example.ui.screens.TermuxTerminalScreen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -686,6 +688,14 @@ fun GoldyApp(
                                 onOpenFullscreen = { title, html ->
                                     vm.openSubScreen(SubScreen.WebAppPlayer(title, html))
                                 },
+                                onShowToast = vm::showToast,
+                                onBack = vm::closeSubScreen
+                            )
+                            activeSub is SubScreen.SmartConnectHub -> SmartConnectHubScreen(
+                                onShowToast = vm::showToast,
+                                onBack = vm::closeSubScreen
+                            )
+                            activeSub is SubScreen.TermuxTerminal -> TermuxTerminalScreen(
                                 onShowToast = vm::showToast,
                                 onBack = vm::closeSubScreen
                             )

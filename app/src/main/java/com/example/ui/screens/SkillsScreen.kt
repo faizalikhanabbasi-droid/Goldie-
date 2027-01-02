@@ -368,13 +368,13 @@ fun SkillsScreen(
                                 Text("Blender 3D", maxLines = 1)
                             }
                             OutlinedButton(
-                                onClick = { onSelectAgent(SquadAgentId.ULTRON); onOpenSubScreen(SubScreen.CalculatorStudio) },
+                                onClick = { onSelectAgent(SquadAgentId.ULTRON); onOpenSubScreen(SubScreen.SmartConnectHub) },
                                 shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.weight(1f).testTag("open_calculator_studio_card")
+                                modifier = Modifier.weight(1f).testTag("open_smart_connect_card")
                             ) {
-                                Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Calculations", maxLines = 1)
+                                Text("Smart Connect", maxLines = 1)
                             }
                         }
                     }
