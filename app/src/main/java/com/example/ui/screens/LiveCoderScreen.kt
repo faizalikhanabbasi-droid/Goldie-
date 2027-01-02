@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -11,6 +12,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,11 +36,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VerticalSplit
@@ -52,6 +61,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,6 +81,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -82,16 +94,12 @@ import com.example.ui.theme.PureBlack
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SkyInfo
 
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FolderZip
-import androidx.compose.material.icons.filled.Share
-
 private val LIVE_IDE_PRESETS = listOf(
+    "Loan EMI, GST & Finance Suite",
     "Zomato food delivery app",
     "Amazon shopping marketplace",
     "Build Raman's Café website",
-    "Modern gym landing page",
-    "Cyberpunk developer portfolio"
+    "BMI & Calorie Fitness Coach"
 )
 
 private val LIVE_IDE_STYLES = listOf(
@@ -110,6 +118,8 @@ fun LiveCoderScreen(
     onStopStream: () -> Unit,
     onSetViewMode: (LiveCoderViewMode) -> Unit,
     onSetStylePreset: (String) -> Unit,
+    onSelectFile: (String) -> Unit = {},
+    onRunAudit: () -> Unit = {},
     onVoiceCommandClick: () -> Unit,
     onSaveProject: () -> Unit,
     onExportZip: () -> Unit = {},
@@ -124,6 +134,15 @@ fun LiveCoderScreen(
 
     var promptInput by remember(state.prompt) { mutableStateOf(state.prompt) }
     var editInput by remember { mutableStateOf("") }
+    var brainExpanded by remember { mutableStateOf(false) }
+
+    val displayedFileContent = remember(state.htmlCode, state.workspaceFiles, state.selectedFilePath) {
+        if (state.selectedFilePath == "index.html" || state.workspaceFiles.isEmpty()) {
+            state.htmlCode
+        } else {
+            state.workspaceFiles.firstOrNull { it.path == state.selectedFilePath }?.content ?: state.htmlCode
+        }
+    }
 
     val pulse = rememberInfiniteTransition(label = "stream_pulse")
     val dotAlpha by pulse.animateFloat(
@@ -154,7 +173,7 @@ fun LiveCoderScreen(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Skydive Live IDE",
+                    text = "Jarvis Codex IDE",
                     style = MaterialTheme.typography.titleMedium,
                     color = PureWhite,
                     fontWeight = FontWeight.Bold
@@ -163,12 +182,13 @@ fun LiveCoderScreen(
                     text = if (state.isStreaming) "${state.lineCount} lines • ${state.charsPerSec} ch/s" else state.statusMessage,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (state.isStreaming) EmeraldReady else MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             StatusPill(
                 label = if (state.isStreaming) "STREAMING" else state.engineBadge,
-                accentColor = if (state.isStreaming) EmeraldReady else GoldAccent
+                accentColor = if (state.isStreaming) EmeraldReady else SkyInfo
             )
             Spacer(Modifier.width(4.dp))
             IconButton(
@@ -186,7 +206,7 @@ fun LiveCoderScreen(
             }
         }
 
-        // Prompt input + Build / Stop
+        // Conversational Prompt input + Build / Stop
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -195,7 +215,7 @@ fun LiveCoderScreen(
             OutlinedTextField(
                 value = promptInput,
                 onValueChange = { promptInput = it },
-                placeholder = { Text("Build Raman's Café website…", maxLines = 1) },
+                placeholder = { Text("Sir, bolo kya app/website banau? (EMI, Zomato, SaaS…)", maxLines = 1) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier
@@ -216,7 +236,7 @@ fun LiveCoderScreen(
             } else {
                 Button(
                     onClick = {
-                        val target = promptInput.trim().ifBlank { "Build Raman's Café website" }
+                        val target = promptInput.trim().ifBlank { "Loan EMI, GST & Finance Suite" }
                         promptInput = target
                         onBuildLive(target, state.stylePreset)
                     },
@@ -261,9 +281,113 @@ fun LiveCoderScreen(
             }
         }
 
+        // Jarvis DeepSeek-R1 + Codex Reasoning & Tool Execution Panel
+        if (state.reasoningSteps.isNotEmpty() || state.toolLogs.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color(0xFF10131C),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, SkyInfo.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .clickable { brainExpanded = !brainExpanded },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Psychology, contentDescription = null, tint = SkyInfo, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Jarvis Brain (${state.toolLogs.size} tools • ${if (state.auditIssueCount == 0) "Audit Clean" else "${state.auditIssueCount} Warn"})",
+                            color = PureWhite,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (state.htmlCode.isNotBlank() && !state.isStreaming) {
+                            TextButton(onClick = onRunAudit) {
+                                Icon(Icons.Default.BugReport, contentDescription = null, tint = EmeraldReady, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("Audit", fontSize = 11.sp, color = EmeraldReady)
+                            }
+                        }
+                        Icon(
+                            imageVector = if (brainExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = "Toggle Jarvis Brain details",
+                            tint = SkyInfo
+                        )
+                    }
+
+                    // Compact tool status chips always visible
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        state.toolLogs.forEach { log ->
+                            val c = when (log.status) {
+                                "DONE" -> EmeraldReady
+                                "WARN" -> GoldAccent
+                                else -> SkyInfo
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = c.copy(alpha = 0.14f),
+                                modifier = Modifier.border(1.dp, c.copy(alpha = 0.4f), RoundedCornerShape(999.dp))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = c, modifier = Modifier.size(11.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(log.toolName, fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = c, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = brainExpanded) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            state.reasoningSteps.forEach { step ->
+                                Text(step, fontSize = 11.sp, color = Color(0xFFD1D5DB), lineHeight = 15.sp)
+                            }
+                            if (state.verifiedCalculations.isNotEmpty()) {
+                                Spacer(Modifier.height(2.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Calculate, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Verified Quantitative Checks", fontSize = 11.sp, color = GoldAccent, fontWeight = FontWeight.Bold)
+                                }
+                                state.verifiedCalculations.forEach { calc ->
+                                    Text("• $calc", fontSize = 10.5.sp, fontFamily = FontFamily.Monospace, color = EmeraldReady)
+                                }
+                            }
+                            if (state.auditDiagnostics.isNotEmpty()) {
+                                state.auditDiagnostics.forEach { diag ->
+                                    Text("• $diag", fontSize = 10.5.sp, color = SkyInfo)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Spacer(Modifier.height(6.dp))
 
-        // IDE Tab Bar: index.html + Code/Preview/Split + Copy/Save/Fullscreen
+        // IDE Tab Bar: Workspace file tabs + Code/Preview/Split + Copy/Save/Zip/Fullscreen
         Surface(
             color = PureBlack,
             shape = RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp),
@@ -271,91 +395,125 @@ fun LiveCoderScreen(
                 .fillMaxWidth()
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
+            Column {
+                Row(
                     modifier = Modifier
-                        .size(8.dp)
-                        .alpha(if (state.isStreaming) dotAlpha else 1f)
-                        .clip(CircleShape)
-                        .background(if (state.isStreaming) EmeraldReady else if (state.htmlCode.isNotBlank()) GoldAccent else Color.Gray)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "index.html",
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    color = PureWhite,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = { onSetViewMode(LiveCoderViewMode.CODE) },
-                    modifier = Modifier.testTag("live_coder_mode_code")
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        Icons.Default.Code,
-                        contentDescription = "Code view",
-                        tint = if (state.viewMode == LiveCoderViewMode.CODE) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .alpha(if (state.isStreaming) dotAlpha else 1f)
+                            .clip(CircleShape)
+                            .background(if (state.isStreaming) EmeraldReady else if (state.htmlCode.isNotBlank()) GoldAccent else Color.Gray)
                     )
-                }
-                IconButton(
-                    onClick = { onSetViewMode(LiveCoderViewMode.SPLIT) },
-                    modifier = Modifier.testTag("live_coder_mode_split")
-                ) {
-                    Icon(
-                        Icons.Default.VerticalSplit,
-                        contentDescription = "Split view",
-                        tint = if (state.viewMode == LiveCoderViewMode.SPLIT) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = state.selectedFilePath,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        color = PureWhite,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
+                    IconButton(
+                        onClick = { onSetViewMode(LiveCoderViewMode.CODE) },
+                        modifier = Modifier.testTag("live_coder_mode_code")
+                    ) {
+                        Icon(
+                            Icons.Default.Code,
+                            contentDescription = "Code view",
+                            tint = if (state.viewMode == LiveCoderViewMode.CODE) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = { onSetViewMode(LiveCoderViewMode.SPLIT) },
+                        modifier = Modifier.testTag("live_coder_mode_split")
+                    ) {
+                        Icon(
+                            Icons.Default.VerticalSplit,
+                            contentDescription = "Split view",
+                            tint = if (state.viewMode == LiveCoderViewMode.SPLIT) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = { onSetViewMode(LiveCoderViewMode.PREVIEW) },
+                        modifier = Modifier.testTag("live_coder_mode_preview")
+                    ) {
+                        Icon(
+                            Icons.Default.Web,
+                            contentDescription = "Live preview",
+                            tint = if (state.viewMode == LiveCoderViewMode.PREVIEW) SkyInfo else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (state.htmlCode.isNotBlank()) {
+                        IconButton(
+                            onClick = onExportZip,
+                            modifier = Modifier.testTag("live_coder_export_zip_button")
+                        ) {
+                            Icon(Icons.Default.FolderZip, contentDescription = "Export Full Project ZIP", tint = GoldAccent)
+                        }
+                        IconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(displayedFileContent))
+                                onShowToast("${state.selectedFilePath} copied to clipboard.")
+                            },
+                            modifier = Modifier.testTag("live_coder_copy_button")
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = "Copy code", tint = PureWhite)
+                        }
+                        IconButton(
+                            onClick = onSaveProject,
+                            modifier = Modifier.testTag("live_coder_save_button")
+                        ) {
+                            Icon(Icons.Default.Save, contentDescription = "Save website", tint = EmeraldReady)
+                        }
+                        IconButton(
+                            onClick = { onOpenFullscreen(state.prompt.ifBlank { "Jarvis App" }, state.htmlCode) },
+                            modifier = Modifier.testTag("live_coder_fullscreen_button")
+                        ) {
+                            Icon(Icons.Default.OpenInFull, contentDescription = "Open fullscreen preview", tint = SkyInfo)
+                        }
+                    }
                 }
-                IconButton(
-                    onClick = { onSetViewMode(LiveCoderViewMode.PREVIEW) },
-                    modifier = Modifier.testTag("live_coder_mode_preview")
-                ) {
-                    Icon(
-                        Icons.Default.Web,
-                        contentDescription = "Live preview",
-                        tint = if (state.viewMode == LiveCoderViewMode.PREVIEW) SkyInfo else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (state.htmlCode.isNotBlank()) {
-                    IconButton(
-                        onClick = onExportZip,
-                        modifier = Modifier.testTag("live_coder_export_zip_button")
+
+                // Multi-file workspace tabs
+                if (state.workspaceFiles.isNotEmpty() && state.viewMode != LiveCoderViewMode.PREVIEW) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .background(Color(0xFF0B0D13))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Default.FolderZip, contentDescription = "Export Full Project ZIP", tint = GoldAccent)
-                    }
-                    IconButton(
-                        onClick = {
-                            clipboard.setText(AnnotatedString(state.htmlCode))
-                            onShowToast("HTML copied to clipboard.")
-                        },
-                        modifier = Modifier.testTag("live_coder_copy_button")
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy HTML", tint = PureWhite)
-                    }
-                    IconButton(
-                        onClick = onSaveProject,
-                        modifier = Modifier.testTag("live_coder_save_button")
-                    ) {
-                        Icon(Icons.Default.Save, contentDescription = "Save website", tint = EmeraldReady)
-                    }
-                    IconButton(
-                        onClick = onExportZip,
-                        modifier = Modifier.testTag("live_coder_export_zip_button")
-                    ) {
-                        Icon(Icons.Default.Save, contentDescription = "Export project ZIP (Zomato/Amazon class)", tint = GoldAccent)
-                    }
-                    IconButton(
-                        onClick = { onOpenFullscreen(state.prompt.ifBlank { "Live IDE Site" }, state.htmlCode) },
-                        modifier = Modifier.testTag("live_coder_fullscreen_button")
-                    ) {
-                        Icon(Icons.Default.OpenInFull, contentDescription = "Open fullscreen preview", tint = SkyInfo)
+                        state.workspaceFiles.forEach { file ->
+                            val selected = file.path == state.selectedFilePath
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (selected) GoldAccent.copy(alpha = 0.2f) else Color.Transparent,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .border(
+                                        1.dp,
+                                        if (selected) GoldAccent else Color(0xFF252B3B),
+                                        RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { onSelectFile(file.path) }
+                            ) {
+                                Text(
+                                    text = file.path,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 11.sp,
+                                    color = if (selected) GoldAccent else Color(0xFF9CA3AF),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -386,7 +544,7 @@ fun LiveCoderScreen(
             when (state.viewMode) {
                 LiveCoderViewMode.CODE -> {
                     LiveCodeEditorPane(
-                        code = state.htmlCode,
+                        code = displayedFileContent,
                         isStreaming = state.isStreaming,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -401,7 +559,7 @@ fun LiveCoderScreen(
                 LiveCoderViewMode.SPLIT -> {
                     Column(modifier = Modifier.fillMaxSize()) {
                         LiveCodeEditorPane(
-                            code = state.htmlCode,
+                            code = displayedFileContent,
                             isStreaming = state.isStreaming,
                             modifier = Modifier
                                 .weight(1f)
@@ -427,7 +585,7 @@ fun LiveCoderScreen(
 
         Spacer(Modifier.height(8.dp))
 
-        // Follow-up agentic edit bar
+        // Conversational agentic follow-up edit bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -438,7 +596,7 @@ fun LiveCoderScreen(
             OutlinedTextField(
                 value = editInput,
                 onValueChange = { editInput = it },
-                placeholder = { Text("Edit live: \"Add contact form\" or \"Make it gold\"") },
+                placeholder = { Text("Jaise mujhse baat karte ho waise Jarvis ko bolo: add GST, fix UI…") },
                 singleLine = true,
                 enabled = !state.isStreaming,
                 shape = RoundedCornerShape(14.dp),
@@ -491,14 +649,14 @@ private fun LiveCodeEditorPane(
                 Icon(Icons.Default.Code, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(42.dp))
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Watch Goldy write live HTML, CSS & JS line-by-line.",
+                    text = "J.A.R.V.I.S. Codex • Claude • DeepSeek-R1 Live IDE",
                     color = PureWhite,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Tap a preset above, type an idea, or press the Mic button.",
+                    text = "Sir, seedha Hindi/English mein bolo — main architecture sochunga, math verify karunga, code likhunga aur bugs audit karunga.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -556,21 +714,16 @@ private fun highlightCodeLine(line: String): AnnotatedString {
                 addStyle(SpanStyle(color = Color(0xFF6B7280)), 0, line.length)
             }
             else -> {
-                // Default light code ink
                 addStyle(SpanStyle(color = Color(0xFFE5E7EB)), 0, line.length)
-                // HTML tags <tag ...>
                 Regex("</?[a-zA-Z0-9-]+").findAll(line).forEach { m ->
                     addStyle(SpanStyle(color = Color(0xFF5CC8FF)), m.range.first, m.range.last + 1)
                 }
-                // CSS properties word:
                 Regex("\\b([a-z-]+)(?=\\s*:)").findAll(line).forEach { m ->
                     addStyle(SpanStyle(color = Color(0xFFE6C36B)), m.range.first, m.range.last + 1)
                 }
-                // Quoted strings "..." / '...'
                 Regex("(\"[^\"]*\"|'[^']*')").findAll(line).forEach { m ->
                     addStyle(SpanStyle(color = Color(0xFF34D399)), m.range.first, m.range.last + 1)
                 }
-                // JS keywords
                 Regex("\\b(const|let|var|function|return|if|else|for|document|window|addEventListener|querySelector)\\b").findAll(line).forEach { m ->
                     addStyle(SpanStyle(color = Color(0xFFC084FC)), m.range.first, m.range.last + 1)
                 }
@@ -594,7 +747,7 @@ private fun LiveHtmlPreviewPane(
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = if (isStreaming) "Building preview…" else "No website yet — tap Live to build.",
+                text = if (isStreaming) "Building & auditing preview…" else "No app yet — tap Live to build.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall
             )
@@ -616,7 +769,6 @@ private fun LiveHtmlPreviewPane(
             }
         },
         update = { webView ->
-            // Re-render once streaming completes or when HTML changes by >200 chars to keep preview smooth
             if (html != lastRendered && (!isStreaming || kotlin.math.abs(html.length - lastRendered.length) > 250)) {
                 webView.loadDataWithBaseURL("https://goldy.local/", html, "text/html", "UTF-8", null)
                 lastRendered = html

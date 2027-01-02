@@ -384,6 +384,29 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
 
         val (is3DIntent, modelTarget) = extract3DModelTarget(q)
         if (is3DIntent) {
+            val isMediaTo3d = containsAny(lower, "image se 3d", "photo se 3d", "video se 3d", "image to 3d", "photo to 3d", "video to 3d")
+            val isBlenderOrRealEstate = !isMediaTo3d && containsAny(
+                lower,
+                "blender", "real estate", "realestate", "villa", "bungalow", "mansion",
+                "makan", "ghar", "skyscraper", "penthouse", "apartment", "tower",
+                "porsche", "gt3", "mech", "robot", "architect", "interior", "outliner", "modifier"
+            )
+            if (isBlenderOrRealEstate) {
+                return LocalCommandOutcome(
+                    handled = true,
+                    reply = localized(
+                        language,
+                        "Opening Ultron Blender 3D Workstation! Real-estate Villa, Skyscraper, Interior, Outliner, Modifiers, 3D Cursor & .OBJ export are ready.",
+                        "$userName, Ultron Blender 3D Workstation खोल रही हूँ — रियल एस्टेट विला, टावर, मॉडिफायर्स, आउटलाइनर और .OBJ एक्सपोर्ट सब तैयार है।",
+                        "Bilkul $userName! Ultron Blender 3D Workstation khol rahi hoon — Real Estate Villa, Skyscraper, Interior, 3D Cursor, Modifiers, Outliner aur .OBJ export sab ready hai!"
+                    ),
+                    engineBadge = "ULTRON BLENDER",
+                    actionLabel = "Ultron Blender 3D",
+                    openSubScreen = "MODEL_3D_STUDIO",
+                    autoPrompt = if (modelTarget.isNotBlank()) modelTarget else q
+                )
+            }
+
             val detected = ThreeDModelPreset.detectFromPrompt(q)
             val modelLabel = if (detected == ThreeDModelPreset.BUILDING_EXTERIOR) {
                 "${ThreeDModelGenerator.parseFloorCount(q)}-Floor Building"
@@ -447,18 +470,18 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
                 openSubScreen = "PHONE_USE_AGENT"
             )
         }
-        if (containsAny(lower, "live ide", "live coder", "skydive ide", "code live", "live website", "live coding", "raman's cafe", "ramans cafe")) {
-            val autoIdea = if (containsAny(lower, "raman", "cafe", "build ", "make ", "create ")) q else null
+        if (containsAny(lower, "live ide", "live coder", "skydive ide", "code live", "live website", "live coding", "raman's cafe", "ramans cafe", "codex", "deepseek", "claude", "jarvis code", "jarvis coding", "jarvis se app", "jarvis build", "emi app", "gst app", "calculator app")) {
+            val autoIdea = if (q.trim().length > 10) q.trim() else null
             return LocalCommandOutcome(
                 handled = true,
                 reply = localized(
                     language,
-                    "Opening Skydive Live IDE. Watch me write the code live line-by-line!",
-                    "Skydive Live IDE खोल रही हूँ। मैं अभी लाइव कोड लिखूँगी!",
-                    "Skydive Live IDE khol rahi hoon — abhi live code stream hoga!"
+                    "Opening Jarvis Codex IDE! Reasoning with DeepSeek-R1 + Codex math verification and writing live code for you, $userName.",
+                    "Jarvis Codex IDE खोल रही हूँ $userName — DeepSeek लॉजिक और लाइव कोड स्ट्रीम अभी शुरू हो रही है!",
+                    "Ji $userName! Jarvis Codex IDE khol rahi hoon — DeepSeek thinking, verified calculations aur live code abhi stream hoga!"
                 ),
-                engineBadge = "IDE",
-                actionLabel = "Skydive Live IDE",
+                engineBadge = "CODEX • R1",
+                actionLabel = "Jarvis Codex IDE",
                 openSubScreen = "LIVE_CODER",
                 autoPrompt = autoIdea
             )
@@ -1850,17 +1873,18 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             if (subject.isNotBlank()) return true to subject
         }
 
-        val hasGenWord = Regex("""(?iu)\b(genrat\w*|generate|create|draw|make|paint)\b""").containsMatchIn(lower)
-        val hasImgWord = Regex("""(?iu)\b(image|photo|pic|picture|wallpaper|tasveer|art|drawing|chitra)\b""").containsMatchIn(lower)
-        if (hasGenWord && hasImgWord) {
+        val hasDirectorEngine = containsAny(lower, "leonardo", "krea", "firefly", "adobe firefly", "motion video", "ai video", "video reel", "reel banao", "photo studio")
+        val hasGenWord = Regex("""(?iu)\b(genrat\w*|generate|create|draw|make|paint|banao|banado|render)\b""").containsMatchIn(lower)
+        val hasImgWord = Regex("""(?iu)\b(image|photo|pic|picture|wallpaper|tasveer|art|drawing|chitra|video|reel)\b""").containsMatchIn(lower)
+        if ((hasGenWord && hasImgWord) || hasDirectorEngine) {
             val cleaned = t
-                .replace(Regex("""(?iu)\b(please|genrat\w*|generate|create|draw|make|paint|an?|the|me|image|photo|pic|picture|wallpaper|tasveer|art|chitra|banao|banado|of|for|about|ki|ka)\b"""), " ")
+                .replace(Regex("""(?iu)\b(please|genrat\w*|generate|create|draw|make|paint|an?|the|me|using|with|se|ke|ki|ka|image|photo|pic|picture|wallpaper|tasveer|art|chitra|video|reel|motion|banao|banado|of|for|about|leonardo\.?ai|leonardo|krea|adobe|firefly)\b"""), " ")
                 .trim()
                 .replace(Regex("""\s+"""), " ")
-            return true to (if (cleaned.isNotBlank()) cleaned else null)
+            return true to (if (cleaned.length >= 3) cleaned else null)
         }
 
-        if (containsAny(lower, "create image", "generate image", "ai image", "draw image", "photo banao", "tasveer banao", "चित्र बनाओ", "image creation", "image maker", "ai drawing", "image studio")) {
+        if (containsAny(lower, "create image", "generate image", "ai image", "draw image", "photo banao", "tasveer banao", "चित्र बनाओ", "image creation", "image maker", "ai drawing", "image studio", "creative studio")) {
             return true to null
         }
 
@@ -1874,17 +1898,19 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             "3d model", "3d models", "3d studio", "3d viewer", "3d car", "3d porsche",
             "3d robot", "3d drone", "3d watch", "open 3d", "3d animation", "3d mesh",
             "show 3d", "3d view", "model 3d", "image se 3d", "photo se 3d", "video se 3d",
-            "image to 3d", "photo to 3d", "video to 3d", "ultron 3d"
+            "image to 3d", "photo to 3d", "video to 3d", "ultron 3d", "blender",
+            "real estate 3d", "realestate 3d", "real estate model"
         ) || Regex("""(?iu)\b(3d|three\s*d)\b""").containsMatchIn(lower)
 
-        val buildVerb = containsAny(lower, "banao", "bana do", "banado", "bana", "create", "make", "generate", "design", "dikhao", "show", "build")
+        val buildVerb = containsAny(lower, "banao", "bana do", "banado", "bana", "create", "make", "generate", "design", "dikhao", "show", "build", "open", "kholo")
         val sceneOrCarMatch = containsAny(
             lower,
             "porsche 911", "portion 911", "gt3 rs", "gt3rs", "lamborghini sian", "lamborghini sion",
             "lamborghini cyan", "ghar ka interior", "home interior", "cafe ka interior", "cafe interior",
             "bahar se building", "building exterior", "floor ki building", "floor building", "storey building",
-            "manzil building", "living room interior", "bedroom interior"
-        ) || (buildVerb && containsAny(lower, "interior", "cafe", "porsche", "gt3", "lamborghini", "lambo", "sian", "sion", "floor", "storey", "manzil", "building"))
+            "manzil building", "living room interior", "bedroom interior",
+            "luxury villa", "modern villa", "real estate", "realestate", "skyscraper", "penthouse"
+        ) || (buildVerb && containsAny(lower, "interior", "cafe", "porsche", "gt3", "lamborghini", "lambo", "sian", "sion", "floor", "storey", "manzil", "building", "villa", "bungalow", "mansion", "apartment", "makan", "real estate"))
 
         if (!explicit3d && !sceneOrCarMatch) return false to ""
         return true to text.trim()

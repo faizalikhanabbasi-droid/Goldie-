@@ -889,8 +889,8 @@ fun VoiceHomeScreen(
                 )
                 AttachOptionRow(
                     icon = Icons.Default.ViewInAr,
-                    title = "3D Model Studio",
-                    subtitle = "Create, rotate, recolor & export .OBJ 3D models 100% offline",
+                    title = "Ultron Blender 5.3 Studio",
+                    subtitle = "Real WebGL Blender tools: Sculpt, Outliner, Real Estate & .OBJ",
                     accent = sec,
                     tag = "attach_option_3d_studio",
                     onClick = {

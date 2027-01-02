@@ -75,6 +75,7 @@ import com.example.engine.ImageVideoTo3DEngine
 import com.example.engine.MediaTo3DSource
 import com.example.engine.ThreeDModelGenerator
 import com.example.engine.ThreeDModelPreset
+import com.example.engine.UltronBlenderWebEngine
 import com.example.ui.components.StatusPill
 import com.example.ui.components.copyTextToClipboard
 import com.example.ui.theme.GoldAccent
@@ -118,6 +119,7 @@ fun ThreeDStudioScreen(
         mutableIntStateOf(ThreeDModelGenerator.parseFloorCount(initialPrompt))
     }
     var subdivLevel by remember { mutableIntStateOf(0) }
+    var useBlenderWorkstation by remember { mutableStateOf(true) }
 
     // Media -> 3D reconstruction state
     var mediaSource by remember { mutableStateOf<MediaTo3DSource?>(null) }
@@ -127,19 +129,33 @@ fun ThreeDStudioScreen(
     var showObjExportDialog by remember { mutableStateOf(false) }
     var customGridInput by remember { mutableStateOf("256") }
 
+    fun mapPresetToBlenderId(p: ThreeDModelPreset, q: String): String {
+        val l = q.lowercase()
+        return when {
+            l.contains("villa") || l.contains("mansion") || l.contains("real estate") ||
+                l.contains("house") || l.contains("ghar") || l.contains("makan") -> "villa"
+            p == ThreeDModelPreset.BUILDING_EXTERIOR || l.contains("tower") || l.contains("floor") -> "tower"
+            p == ThreeDModelPreset.HOME_INTERIOR || p == ThreeDModelPreset.CAFE_INTERIOR || l.contains("interior") -> "interior"
+            p == ThreeDModelPreset.LAMBORGHINI_SIAN -> "lambo"
+            p == ThreeDModelPreset.PORSCHE_GT3_RS -> "porsche"
+            else -> "villa"
+        }
+    }
+
     var htmlContent by remember(initialPrompt) {
         mutableStateOf(
-            ThreeDModelGenerator.generateViewerHtml(
-                prompt = initialPrompt.ifBlank { selectedPreset.label },
-                preset = selectedPreset,
-                floorCount = ThreeDModelGenerator.parseFloorCount(initialPrompt),
-                subdivisionLevel = 0
+            UltronBlenderWebEngine.buildBlenderWorkstationHtml(
+                initialPreset = mapPresetToBlenderId(
+                    if (initialPrompt.isNotBlank()) ThreeDModelPreset.detectFromPrompt(initialPrompt) else ThreeDModelPreset.HOUSE,
+                    initialPrompt
+                ),
+                initialFloors = ThreeDModelGenerator.parseFloorCount(initialPrompt)
             )
         )
     }
     var modelTitle by remember(initialPrompt) {
         mutableStateOf(
-            initialPrompt.trim().take(40).ifBlank { selectedPreset.label }
+            initialPrompt.trim().take(40).ifBlank { "Ultron Blender 5.3" }
         )
     }
 
@@ -171,12 +187,19 @@ fun ThreeDStudioScreen(
             newPrompt.trim().take(40).ifBlank { newPreset.label }
         }
         modelTitle = label
-        htmlContent = ThreeDModelGenerator.generateViewerHtml(
-            prompt = newPrompt.ifBlank { label },
-            preset = newPreset,
-            floorCount = newFloors,
-            subdivisionLevel = newSubdiv
-        )
+        htmlContent = if (useBlenderWorkstation) {
+            UltronBlenderWebEngine.buildBlenderWorkstationHtml(
+                initialPreset = mapPresetToBlenderId(newPreset, newPrompt),
+                initialFloors = newFloors
+            )
+        } else {
+            ThreeDModelGenerator.generateViewerHtml(
+                prompt = newPrompt.ifBlank { label },
+                preset = newPreset,
+                floorCount = newFloors,
+                subdivisionLevel = newSubdiv
+            )
+        }
     }
 
     fun rebuildFromMedia(source: MediaTo3DSource, shell360: Boolean) {
@@ -404,6 +427,14 @@ fun ThreeDStudioScreen(
                     Text("HD .OBJ")
                 }
             }
+            FilterChip(
+                selected = useBlenderWorkstation && mediaSource == null,
+                onClick = {
+                    useBlenderWorkstation = !useBlenderWorkstation
+                    rebuildProcedural()
+                },
+                label = { Text(if (useBlenderWorkstation) "Blender 5.3 GPU" else "Classic Mesh") }
+            )
             // Polygon subdivision chips
             listOf(0 to "Poly 1×", 1 to "Poly 4×", 2 to "Poly 16×", 3 to "Poly 64×").forEach { (lvl, lbl) ->
                 FilterChip(
@@ -511,8 +542,34 @@ fun ThreeDStudioScreen(
                                     } catch (_: Throwable) {
                                     }
                                 }
+
+                                @JavascriptInterface
+                                fun onToast(msg: String) {
+                                    onShowToast(msg)
+                                }
                             },
                             "GoldyBridge"
+                        )
+                        addJavascriptInterface(
+                            object {
+                                @JavascriptInterface
+                                fun onExportObj(name: String, objText: String) {
+                                    try {
+                                        val dir = File(ctx.cacheDir, "models").apply { mkdirs() }
+                                        val clean = name.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(40).ifBlank { "ultron_blender" }
+                                        val f = File(dir, "${clean}_${System.currentTimeMillis()}.obj")
+                                        f.writeText(objText)
+                                        shareFile(f, "text/plain", "Share 3D .OBJ (Blender)")
+                                    } catch (_: Throwable) {
+                                    }
+                                }
+
+                                @JavascriptInterface
+                                fun onToast(msg: String) {
+                                    onShowToast(msg)
+                                }
+                            },
+                            "GoldyBlender"
                         )
                         loadDataWithBaseURL(null, htmlContent, "text/html", "UTF-8", null)
                         tag = htmlContent

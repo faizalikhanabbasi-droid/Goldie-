@@ -9,28 +9,47 @@ object SkydivePrompt {
         idea: String,
         existingHtml: String?,
         stylePreset: String,
-        userName: String
-    ): String = if (!existingHtml.isNullOrBlank()) {
-        """
-            You are Skydive Live IDE inside Goldy, updating a live single-file HTML5 website for $userName.
-            Follow-up edit request: $idea
-            Preferred style preset: $stylePreset
+        userName: String,
+        reasoningPlan: JarvisAgenticEngine.JarvisReasoningPlan? = null
+    ): String {
+        val mathSection = if (reasoningPlan != null) {
+            buildString {
+                appendLine("Engineering Reasoning & Calculation Verification (Codex + DeepSeek-R1):")
+                reasoningPlan.reasoningSteps.forEach { appendLine("- $it") }
+                if (reasoningPlan.mathDirectiveForPrompt.isNotBlank()) {
+                    appendLine(reasoningPlan.mathDirectiveForPrompt)
+                }
+            }.trim()
+        } else ""
 
-            Current HTML file (modify it directly to fulfill the request while keeping all other working sections and JS interactivity intact):
-            $existingHtml
+        return if (!existingHtml.isNullOrBlank()) {
+            """
+                You are J.A.R.V.I.S. Codex + Claude Live IDE inside Goldy, updating a live single-file HTML5 app/website for $userName Sir.
+                Conversational edit instruction: $idea
+                Preferred visual preset: $stylePreset
+                $mathSection
 
-            Output ONLY the complete updated raw HTML starting with <!DOCTYPE html> and ending with </html>. Do NOT wrap in markdown code fences or add any explanation.
-        """.trimIndent()
-    } else {
-        """
-            You are Skydive Live IDE inside Goldy, building a stunning single-file HTML5 website live for $userName.
-            Goal: $idea
-            Visual Style Preset: $stylePreset
-            Requirements:
-            1. Single self-contained HTML5 file with embedded <style> and <script>.
-            2. Modern mobile-first responsive design, crisp typography, hero section, rich cards/menu/features grid, interactive JavaScript controls (tabs/filters/cart/booking/modal/form), smooth CSS transitions, and clean footer with a subtle "Created by Faiz • Goldy" credit.
-            3. Output ONLY raw valid HTML starting with <!DOCTYPE html> and ending with </html>. No markdown fences or explanations.
-        """.trimIndent()
+                Current HTML file (modify surgically to fulfill Sir's instruction while preserving all working sections, math accuracy, and JS interactivity):
+                $existingHtml
+
+                Requirements:
+                - Ensure every document.getElementById / querySelector matches an existing DOM element id.
+                - Zero TODO comments or placeholder alerts — make every button, calculator, filter, and modal genuinely work.
+                - Output ONLY the complete updated raw HTML starting with <!DOCTYPE html> and ending with </html>. Do NOT wrap in markdown code fences.
+            """.trimIndent()
+        } else {
+            """
+                You are J.A.R.V.I.S. Codex + Claude + DeepSeek Principal Engineer inside Goldy, building a complete production-grade single-file HTML5 app/website live for $userName Sir.
+                Goal from $userName Sir: $idea
+                Visual Style Preset: $stylePreset
+                $mathSection
+                Requirements:
+                1. Single self-contained HTML5 file with embedded <style> and <script> (zero external CDN failures; works standalone on mobile WebView).
+                2. Modern mobile-first responsive layout, crisp typography, accessible contrast, hero section, rich interactive cards/tabs/search/filters/cart/calculator/charts/localStorage persistence, 48px+ tap targets, smooth CSS transitions, and clean footer "Created by Faiz • Goldy × J.A.R.V.I.S.".
+                3. Every JS function and calculation must be 100% mathematically accurate, null-guarded, and free of eval() or TODO stubs.
+                4. Output ONLY raw valid HTML starting with <!DOCTYPE html> and ending with </html>. No markdown fences or explanations.
+            """.trimIndent()
+        }
     }
 
     fun cleanHtmlChunk(raw: String): String = raw.trim()

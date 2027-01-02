@@ -297,7 +297,7 @@ fun SkillsScreen(
                             ) {
                                 Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Live IDE", maxLines = 1)
+                                Text("Codex IDE", maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = { onSelectAgent(SquadAgentId.JARVIS); onOpenSubScreen(SubScreen.ApkConverter) },
@@ -359,13 +359,13 @@ fun SkillsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
-                                onClick = { onSelectAgent(SquadAgentId.ULTRON); onOpenSubScreen(SubScreen.Model3DStudio("porsche")) },
+                                onClick = { onSelectAgent(SquadAgentId.ULTRON); onOpenSubScreen(SubScreen.Model3DStudio("villa")) },
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.weight(1f).testTag("open_3d_studio_card")
                             ) {
                                 Icon(Icons.Default.ViewInAr, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("3D Studio", maxLines = 1)
+                                Text("Blender 3D", maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = { onSelectAgent(SquadAgentId.ULTRON); onOpenSubScreen(SubScreen.CalculatorStudio) },

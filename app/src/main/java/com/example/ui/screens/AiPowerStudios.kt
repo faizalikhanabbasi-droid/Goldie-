@@ -70,10 +70,28 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import android.graphics.ImageDecoder
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Switch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Color
 import com.example.data.AsyncResultState
 import com.example.data.CalculationResult
 import com.example.data.DeepResearchResult
 import com.example.data.ImageCreationResult
+import com.example.engine.CreativeAspectRatio
+import com.example.engine.CreativeDirectorEngine
+import com.example.engine.CreativeEnginePreset
+import com.example.engine.MotionCameraMove
+import com.example.engine.VideoStudioEngine
+import kotlinx.coroutines.launch
 import com.example.ui.components.StatusPill
 import com.example.ui.components.copyTextToClipboard
 import com.example.ui.components.sharePlainText
@@ -535,13 +553,14 @@ fun DeepResearchStudioScreen(
 }
 
 // ============================================================================
-// 3. AI IMAGE CREATOR STUDIO (OpenAI / DALL-E / Imagen Style)
+// 3. GOLDY CREATIVE STUDIO (Leonardo.Ai + Krea + Adobe Firefly Photo & Video)
 // ============================================================================
 @Composable
 fun ImageCreatorStudioScreen(
     initialPrompt: String = "",
     state: AsyncResultState<ImageCreationResult>,
     onGenerateImage: (prompt: String) -> Unit,
+    onGenerateDirectedImage: ((rawPrompt: String, enhancedPrompt: String, width: Int, height: Int, seed: Int?, referenceBitmap: Bitmap?) -> Unit)? = null,
     onResetState: () -> Unit,
     onBack: () -> Unit,
     onShowToast: (String) -> Unit,
@@ -549,40 +568,161 @@ fun ImageCreatorStudioScreen(
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var prompt by remember(initialPrompt) { mutableStateOf(initialPrompt) }
+    var engineStyle by remember { mutableStateOf(CreativeEnginePreset.LEONARDO_PHOENIX) }
+    var aspectRatio by remember { mutableStateOf(CreativeAspectRatio.SQUARE) }
+    var lightingMood by remember { mutableStateOf("Golden Hour Volumetric") }
+    var cameraLens by remember { mutableStateOf("35mm Prime") }
+    var smartDirectorEnabled by remember { mutableStateOf(true) }
+    var showDirectorThinking by remember { mutableStateOf(false) }
+    var referenceBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var motionMove by remember { mutableStateOf(MotionCameraMove.PUSH_IN) }
+    var videoExportProgress by remember { mutableStateOf<Int?>(null) }
+
+    val blueprint = remember(prompt, engineStyle, aspectRatio, cameraLens, lightingMood) {
+        CreativeDirectorEngine.buildCreativeBlueprint(
+            rawPrompt = prompt.ifBlank { "Futuristic luxury supercar in neon rain" },
+            style = engineStyle,
+            aspect = aspectRatio,
+            cameraLens = cameraLens,
+            lightingMood = lightingMood,
+            customNegative = ""
+        )
+    }
+
+    fun triggerGeneration(targetRaw: String = prompt) {
+        val clean = targetRaw.trim()
+        if (clean.isEmpty()) {
+            onShowToast("Please enter a prompt to create a photo or video.")
+            return
+        }
+        val activeBlueprint = CreativeDirectorEngine.buildCreativeBlueprint(
+            rawPrompt = clean,
+            style = engineStyle,
+            aspect = aspectRatio,
+            cameraLens = cameraLens,
+            lightingMood = lightingMood,
+            customNegative = ""
+        )
+        val promptToSend = if (smartDirectorEnabled) activeBlueprint.enhancedPrompt else clean
+        if (onGenerateDirectedImage != null) {
+            onGenerateDirectedImage(clean, promptToSend, aspectRatio.width, aspectRatio.height, null, referenceBitmap)
+        } else {
+            onGenerateImage(promptToSend)
+        }
+    }
+
+    val refPhotoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            @Suppress("DEPRECATION")
+            val bmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri)) { d, _, _ ->
+                    d.isMutableRequired = true
+                }
+            } else {
+                MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+            }
+            referenceBitmap = bmp
+            onShowToast("Krea Reference Photo attached — ready to remix or animate!")
+        }.onFailure {
+            onShowToast("Could not load reference photo.")
+        }
+    }
 
     LaunchedEffect(initialPrompt) {
         if (initialPrompt.isNotBlank() && state is AsyncResultState.Idle) {
-            onGenerateImage(initialPrompt)
+            triggerGeneration(initialPrompt)
         }
     }
 
     val promptPresets = listOf(
-        "Porsche 911 GT3 RS supercar racing at night",
-        "Gothic gold lion logo on pure black background",
-        "Cyberpunk supercar racing on neon rain highway",
-        "Modern minimalist aesthetic cafe with barista and gold steam",
-        "Futuristic AI humanoid robot portrait studio lighting",
-        "Anime warrior hero in sleek obsidian armor"
+        "Luxury modern real estate villa with infinity pool sunset",
+        "Porsche 911 GT3 RS drifting in neon rain",
+        "Editorial studio portrait fashion cyber gold lighting",
+        "Cozy artisan cafe rain outside glowing amber interior",
+        "Anime hero samurai under Ghibli clouds"
     )
+    val lightingOptions = listOf("Golden Hour Volumetric", "Neon Cyberpunk", "Adobe Studio Softbox", "Moody Rim Noir")
+    val lensOptions = listOf("35mm Prime", "85mm f/1.4 Portrait", "70mm Anamorphic", "Drone Aerial")
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 16.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         TopStudioBar(
-            title = "AI Image Studio",
-            badge = "Free Open AI",
+            title = "Goldy Creative Studio",
+            badge = "LEO • KREA • FIREFLY",
             onBack = onBack
         )
+
+        // Engine Style Mindset Chips
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            CreativeEnginePreset.entries.forEach { preset ->
+                FilterChip(
+                    selected = engineStyle == preset,
+                    onClick = { engineStyle = preset },
+                    label = { Text(preset.displayName, fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = GoldAccent,
+                        selectedLabelColor = PureBlack
+                    )
+                )
+            }
+        }
+
+        // Aspect Ratios + Lighting + Lens
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            CreativeAspectRatio.entries.forEach { ratio ->
+                FilterChip(
+                    selected = aspectRatio == ratio,
+                    onClick = { aspectRatio = ratio },
+                    label = { Text(ratio.label, fontSize = 11.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = EmeraldReady,
+                        selectedLabelColor = PureBlack
+                    )
+                )
+            }
+            lightingOptions.forEach { l ->
+                FilterChip(
+                    selected = lightingMood == l,
+                    onClick = { lightingMood = l },
+                    label = { Text(l, fontSize = 11.sp) }
+                )
+            }
+            lensOptions.forEach { lens ->
+                FilterChip(
+                    selected = cameraLens == lens,
+                    onClick = { cameraLens = lens },
+                    label = { Text(lens, fontSize = 11.sp) }
+                )
+            }
+        }
 
         OutlinedTextField(
             value = prompt,
             onValueChange = { prompt = it },
-            label = { Text("Describe the image you want to create") },
-            placeholder = { Text("e.g., Cyberpunk sports car in dark neon city") },
+            label = { Text("Describe Photo or Motion Video (Hinglish / English)") },
+            placeholder = { Text("e.g., Luxury villa sunset pool ya Porsche cyber neon") },
             minLines = 2,
             maxLines = 4,
             shape = RoundedCornerShape(16.dp),
@@ -591,8 +731,8 @@ fun ImageCreatorStudioScreen(
                 .fillMaxWidth()
                 .testTag("image_creator_input")
         )
-        Spacer(Modifier.height(8.dp))
 
+        // Prompt Presets
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -604,19 +744,89 @@ fun ImageCreatorStudioScreen(
                     selected = prompt == preset,
                     onClick = {
                         prompt = preset
-                        onGenerateImage(preset)
+                        triggerGeneration(preset)
                     },
-                    label = { Text(preset, fontSize = 12.sp) }
+                    label = { Text(preset, fontSize = 11.sp) }
                 )
             }
         }
-        Spacer(Modifier.height(10.dp))
 
+        // Creative Director Think-First + Krea Reference Photo Bar
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Psychology, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Prompt Director (${engineStyle.badge})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedButton(
+                            onClick = { showDirectorThinking = !showDirectorThinking },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(if (showDirectorThinking) "Hide Brain" else "See Brain", fontSize = 11.sp)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Switch(
+                            checked = smartDirectorEnabled,
+                            onCheckedChange = { smartDirectorEnabled = it }
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = showDirectorThinking) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        blueprint.thinkingNotes.forEach { note ->
+                            Text("• $note", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Text(
+                            text = "Directed Prompt: ${blueprint.enhancedPrompt}",
+                            fontSize = 11.sp,
+                            color = EmeraldReady
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            refPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (referenceBitmap != null) "Ref Photo Attached" else "Krea Ref Photo (I2I)", fontSize = 11.sp)
+                    }
+                    if (referenceBitmap != null) {
+                        OutlinedButton(
+                            onClick = { referenceBitmap = null },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Clear Ref", fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Primary Generate Button
         Button(
-            onClick = {
-                if (prompt.isNotBlank()) onGenerateImage(prompt)
-                else onShowToast("Please enter a prompt to create an image.")
-            },
+            onClick = { triggerGeneration(prompt) },
             enabled = state !is AsyncResultState.Loading,
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
@@ -627,112 +837,183 @@ fun ImageCreatorStudioScreen(
             if (state is AsyncResultState.Loading) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), color = PureBlack, strokeWidth = 2.dp)
                 Spacer(Modifier.width(8.dp))
-                Text("Synthesizing AI Artwork (30-60s)…")
+                Text("Directing ${engineStyle.displayName} Artwork…")
             } else {
                 Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Create Image")
+                Text(if (referenceBitmap != null) "Remix Photo (${engineStyle.badge})" else "Generate Pro Artwork (${aspectRatio.label})")
             }
         }
 
-        Spacer(Modifier.height(12.dp))
-
+        // Result Preview + 1-Tap AI Motion Video (.MP4) Director
         when (state) {
             is AsyncResultState.Error -> {
                 Text(state.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
             }
             is AsyncResultState.Success -> {
                 val item = state.data
-                Column(
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = PureBlack),
                     modifier = Modifier
-                        .weight(1f)
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .border(1.dp, EmeraldReady, RoundedCornerShape(20.dp))
                 ) {
-                    Card(
-                        shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = PureBlack),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, EmeraldReady, RoundedCornerShape(20.dp))
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Image(
+                            bitmap = item.bitmap.asImageBitmap(),
+                            contentDescription = item.prompt,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(310.dp)
+                                .clip(RoundedCornerShape(14.dp)),
+                            contentScale = ContentScale.Crop
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = "${engineStyle.displayName} • ${aspectRatio.label} • ${item.prompt}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            saveBitmapToGallery(context, item.bitmap, "Goldy_Studio_${System.currentTimeMillis()}")
+                                .onSuccess { onShowToast("Saved artwork to Gallery!") }
+                                .onFailure { onShowToast("Save failed: ${it.localizedMessage}") }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Image(
-                                bitmap = item.bitmap.asImageBitmap(),
-                                contentDescription = item.prompt,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(340.dp)
-                                    .clip(RoundedCornerShape(14.dp)),
-                                contentScale = ContentScale.Crop
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = item.prompt,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Save Photo")
+                    }
+                    OutlinedButton(
+                        onClick = { triggerGeneration(item.prompt) },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Re-create")
+                    }
+                }
+
+                // Motion Video (.MP4) Export Section
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, GoldAccent.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "AI Motion Video Director (.MP4)",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = GoldAccent
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            MotionCameraMove.entries.forEach { mv ->
+                                FilterChip(
+                                    selected = motionMove == mv,
+                                    onClick = { motionMove = mv },
+                                    label = { Text(mv.label, fontSize = 11.sp) }
+                                )
+                            }
+                        }
+                        if (videoExportProgress != null) {
+                            LinearProgressIndicator(
+                                progress = { (videoExportProgress ?: 0) / 100f },
+                                color = GoldAccent,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
-                    }
-
-                    Spacer(Modifier.height(12.dp))
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
                         Button(
                             onClick = {
-                                saveBitmapToGallery(context, item.bitmap, "Goldy_AI_${System.currentTimeMillis()}")
-                                    .onSuccess { onShowToast("Image saved to Gallery & Pictures!") }
-                                    .onFailure { onShowToast("Save failed: ${it.localizedMessage}") }
+                                scope.launch {
+                                    videoExportProgress = 5
+                                    val res = CreativeDirectorEngine.synthesizeMotionVideo(
+                                        context = context,
+                                        keyframe = item.bitmap,
+                                        title = item.prompt,
+                                        cameraMove = motionMove,
+                                        durationSec = 4,
+                                        onProgress = { videoExportProgress = it }
+                                    )
+                                    videoExportProgress = null
+                                    res.fold(
+                                        onSuccess = { mp4 ->
+                                            VideoStudioEngine.saveToGallery(context, mp4)
+                                                .onSuccess { onShowToast("Saved 4s AI Motion Video to Gallery!") }
+                                            val shareIntent = Intent.createChooser(
+                                                VideoStudioEngine.shareIntent(context, mp4, "video/mp4"),
+                                                "Share Goldy AI Motion Video"
+                                            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            context.startActivity(shareIntent)
+                                        },
+                                        onFailure = { err ->
+                                            onShowToast("Motion video failed: ${err.localizedMessage}")
+                                        }
+                                    )
+                                }
                             },
+                            enabled = videoExportProgress == null,
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
-                            modifier = Modifier.weight(1f)
+                            colors = ButtonDefaults.buttonColors(containerColor = GoldAccent, contentColor = PureBlack),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Save to Gallery")
-                        }
-                        OutlinedButton(
-                            onClick = { onGenerateImage(item.prompt) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("Re-create")
+                            Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Render & Share AI Motion Video (.MP4)")
                         }
                     }
                 }
             }
             is AsyncResultState.Loading -> {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         CircularProgressIndicator(color = EmeraldReady, modifier = Modifier.size(48.dp))
-                        Spacer(Modifier.height(16.dp))
-                        Text("Generating free image with AI Horde…", color = PureWhite, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(6.dp))
-                        Text("Free community GPUs • no API key or billing • usually 15-45s", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                        Spacer(Modifier.height(14.dp))
+                        Text("Synthesizing ${engineStyle.displayName} frame…", color = PureWhite, fontWeight = FontWeight.SemiBold)
+                        Text("Applying optics, lighting & composition • ${aspectRatio.label}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
                     }
                 }
             }
             AsyncResultState.Idle -> {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Default.Image, contentDescription = null, tint = EmeraldReady, modifier = Modifier.size(54.dp))
-                        Spacer(Modifier.height(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+                    modifier = Modifier.fillMaxWidth().height(150.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Default.Image, contentDescription = null, tint = EmeraldReady, modifier = Modifier.size(44.dp))
+                        Spacer(Modifier.height(8.dp))
                         Text(
-                            "Type any imagination or select a preset to generate AI imagery.",
+                            "Select Leonardo, Krea, or Firefly style — type a prompt or attach a reference photo.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
             }
         }
+        Spacer(Modifier.height(16.dp))
     }
 }
 

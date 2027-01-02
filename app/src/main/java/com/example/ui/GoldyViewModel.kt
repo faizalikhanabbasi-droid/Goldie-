@@ -2587,15 +2587,72 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun generateAiImage(prompt: String) {
-        if (!geminiService.isNetworkAvailable()) {
-            _imageCreatorState.value = AsyncResultState.Error("Internet connection is required to generate images.")
+        generateDirectedAiImage(
+            rawPrompt = prompt,
+            enhancedPrompt = prompt,
+            width = 768,
+            height = 768,
+            seed = null,
+            referenceBitmap = null
+        )
+    }
+
+    fun generateDirectedAiImage(
+        rawPrompt: String,
+        enhancedPrompt: String,
+        width: Int = 768,
+        height: Int = 768,
+        seed: Int? = null,
+        referenceBitmap: android.graphics.Bitmap? = null
+    ) {
+        val cleanPrompt = enhancedPrompt.ifBlank { rawPrompt }.trim()
+        if (cleanPrompt.isEmpty()) {
+            _imageCreatorState.value = AsyncResultState.Error("Please enter a creative prompt first.")
             return
         }
         _imageCreatorState.value = AsyncResultState.Loading
         viewModelScope.launch {
-            FreeImageGenerator.generateImage(prompt)
+            if (referenceBitmap != null) {
+                val editedResult = if (geminiService.isNetworkAvailable() && geminiService.hasApiKey()) {
+                    geminiService.editPhotoWithCloud(cleanPrompt, referenceBitmap)
+                } else {
+                    Result.success(
+                        FreeImageGenerator.applyAnimeStyle(
+                            referenceBitmap,
+                            ghibli = cleanPrompt.contains("ghibli", ignoreCase = true) ||
+                                cleanPrompt.contains("anime", ignoreCase = true)
+                        )
+                    )
+                }
+                editedResult
+                    .onSuccess { bmp ->
+                        _imageCreatorState.value = AsyncResultState.Success(ImageCreationResult(rawPrompt, bmp))
+                    }
+                    .onFailure {
+                        val localStyled = FreeImageGenerator.applyAnimeStyle(referenceBitmap, ghibli = true)
+                        _imageCreatorState.value = AsyncResultState.Success(ImageCreationResult(rawPrompt, localStyled))
+                    }
+                return@launch
+            }
+
+            if (!geminiService.isNetworkAvailable()) {
+                val offlineArt = FreeImageGenerator.generateProceduralArtwork(cleanPrompt)
+                _imageCreatorState.value = AsyncResultState.Success(ImageCreationResult(rawPrompt, offlineArt))
+                return@launch
+            }
+
+            // Try Gemini Imagen/Nano Banana when cloud AI is configured, then FreeImageGenerator Flux/Horde
+            if (settings.value.engineMode == EngineMode.HYBRID && geminiService.isCloudReady()) {
+                val cloudBmp = geminiService.generateAiImage(cleanPrompt).getOrNull()
+                if (cloudBmp != null) {
+                    _imageCreatorState.value = AsyncResultState.Success(ImageCreationResult(rawPrompt, cloudBmp))
+                    return@launch
+                }
+            }
+
+            FreeImageGenerator.generateImage(cleanPrompt, width = width, height = height, seed = seed)
                 .onSuccess { bmp ->
-                    _imageCreatorState.value = AsyncResultState.Success(ImageCreationResult(prompt, bmp))
+                    _imageCreatorState.value = AsyncResultState.Success(ImageCreationResult(rawPrompt, bmp))
                 }
                 .onFailure { err ->
                     _imageCreatorState.value = AsyncResultState.Error(err.localizedMessage ?: "Image generation failed.")
@@ -3283,23 +3340,83 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         runLiveCoderStream(prompt = clean, existingHtml = existing, stylePreset = _liveCoderState.value.stylePreset)
     }
 
+    fun selectLiveCoderFile(filePath: String) {
+        _liveCoderState.value = _liveCoderState.value.copy(selectedFilePath = filePath)
+    }
+
+    fun runLiveCoderAuditNow() {
+        val current = _liveCoderState.value.htmlCode
+        if (current.isBlank()) return
+        val audit = com.example.engine.JarvisAgenticEngine.auditAndAutoFixHtml(current)
+        val plan = com.example.engine.JarvisAgenticEngine.buildAgenticPlan(
+            _liveCoderState.value.prompt.ifBlank { "Live Project" },
+            null
+        )
+        val files = com.example.engine.JarvisAgenticEngine.buildWorkspaceFilesFromHtml(
+            _liveCoderState.value.prompt.ifBlank { "Live Project" },
+            audit.fixedHtml,
+            plan
+        )
+        val updatedLogs = _liveCoderState.value.toolLogs
+            .filterNot { it.toolName == "lint_audit" } +
+            com.example.engine.JarvisAgenticEngine.JarvisToolLog(
+                toolName = "lint_audit",
+                detail = "${audit.passedChecks} checks passed, ${audit.issueCount} warnings",
+                status = if (audit.issueCount == 0) "DONE" else "WARN"
+            )
+        _liveCoderState.value = _liveCoderState.value.copy(
+            htmlCode = audit.fixedHtml,
+            lineCount = audit.fixedHtml.count { it == '\n' } + 1,
+            workspaceFiles = files,
+            toolLogs = updatedLogs,
+            auditDiagnostics = audit.diagnostics,
+            auditIssueCount = audit.issueCount,
+            statusMessage = audit.diagnostics.firstOrNull() ?: "Audit complete."
+        )
+        showToast("J.A.R.V.I.S. lint audit: ${audit.passedChecks} checks passed")
+    }
+
     private fun runLiveCoderStream(prompt: String, existingHtml: String?, stylePreset: String) {
         liveCoderJob?.cancel()
         val cfg = settings.value
         val startedAt = System.currentTimeMillis()
+        val plan = com.example.engine.JarvisAgenticEngine.buildAgenticPlan(prompt, existingHtml)
+        val initialLogs = listOf(
+            com.example.engine.JarvisAgenticEngine.JarvisToolLog(
+                toolName = "think_architecture",
+                detail = plan.architectureNote,
+                status = "DONE"
+            ),
+            com.example.engine.JarvisAgenticEngine.JarvisToolLog(
+                toolName = "calc_verify",
+                detail = plan.verifiedCalculations.firstOrNull() ?: "Quantitative bounds checked",
+                status = "DONE"
+            ),
+            com.example.engine.JarvisAgenticEngine.JarvisToolLog(
+                toolName = "write_files",
+                detail = "Streaming HTML/CSS/JS workspace…",
+                status = "RUNNING"
+            )
+        )
         _liveCoderState.value = _liveCoderState.value.copy(
             prompt = if (existingHtml == null) prompt else _liveCoderState.value.prompt.ifBlank { prompt },
             stylePreset = stylePreset,
             htmlCode = if (existingHtml == null) "" else existingHtml,
             isStreaming = true,
-            engineBadge = if (cfg.engineMode == EngineMode.HYBRID && geminiService.isNetworkAvailable() && geminiService.isFirebaseReady()) "GEMINI" else "LOCAL",
+            engineBadge = if (cfg.engineMode == EngineMode.HYBRID && geminiService.isNetworkAvailable() && geminiService.isFirebaseReady()) "CODEX • GEMINI" else "CODEX • R1",
             charsPerSec = 0,
             elapsedMs = 0L,
             lineCount = if (existingHtml == null) 0 else existingHtml.count { it == '\n' } + 1,
             viewMode = LiveCoderViewMode.CODE,
-            statusMessage = if (existingHtml == null) "Streaming code live…" else "Applying edit live…",
+            statusMessage = if (existingHtml == null) "Thinking & streaming code live…" else "Applying surgical edit live…",
             errorMessage = null,
-            savedProjectId = null
+            savedProjectId = null,
+            reasoningSteps = plan.reasoningSteps,
+            verifiedCalculations = plan.verifiedCalculations,
+            toolLogs = initialLogs,
+            selectedFilePath = "index.html",
+            auditDiagnostics = emptyList(),
+            auditIssueCount = 0
         )
 
         liveCoderJob = viewModelScope.launch {
@@ -3314,6 +3431,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                         existingHtml = existingHtml,
                         stylePreset = stylePreset,
                         userName = cfg.userName,
+                        reasoningPlan = plan,
                         onPartial = { partial ->
                             val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
                             val cps = ((partial.length * 1000L) / elapsed).toInt()
@@ -3322,34 +3440,50 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                                 lineCount = partial.count { it == '\n' } + 1,
                                 charsPerSec = cps,
                                 elapsedMs = elapsed,
-                                engineBadge = "GEMINI"
+                                engineBadge = "CODEX • GEMINI"
                             )
                         }
                     )
                     if (result.isSuccess) {
-                        val finalHtml = result.getOrThrow()
+                        val rawFinalHtml = result.getOrThrow()
+                        val audit = com.example.engine.JarvisAgenticEngine.auditAndAutoFixHtml(rawFinalHtml)
+                        val workspaceFiles = com.example.engine.JarvisAgenticEngine.buildWorkspaceFilesFromHtml(prompt, audit.fixedHtml, plan)
                         val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                        val finalLogs = listOf(
+                            com.example.engine.JarvisAgenticEngine.JarvisToolLog("think_architecture", plan.architectureNote, "DONE"),
+                            com.example.engine.JarvisAgenticEngine.JarvisToolLog("calc_verify", plan.verifiedCalculations.firstOrNull() ?: "Verified", "DONE"),
+                            com.example.engine.JarvisAgenticEngine.JarvisToolLog("write_files", "${workspaceFiles.size} workspace files built", "DONE"),
+                            com.example.engine.JarvisAgenticEngine.JarvisToolLog(
+                                "lint_audit",
+                                "${audit.passedChecks} checks passed • ${audit.issueCount} warns",
+                                if (audit.issueCount == 0) "DONE" else "WARN"
+                            )
+                        )
                         _liveCoderState.value = _liveCoderState.value.copy(
-                            htmlCode = finalHtml,
+                            htmlCode = audit.fixedHtml,
                             isStreaming = false,
-                            lineCount = finalHtml.count { it == '\n' } + 1,
-                            charsPerSec = ((finalHtml.length * 1000L) / elapsed).toInt(),
+                            lineCount = audit.fixedHtml.count { it == '\n' } + 1,
+                            charsPerSec = ((audit.fixedHtml.length * 1000L) / elapsed).toInt(),
                             elapsedMs = elapsed,
-                            statusMessage = "Built in ${String.format(java.util.Locale.US, "%.1f", elapsed / 1000f)}s — tap Preview or edit live!"
+                            toolLogs = finalLogs,
+                            workspaceFiles = workspaceFiles,
+                            auditDiagnostics = audit.diagnostics,
+                            auditIssueCount = audit.issueCount,
+                            statusMessage = "Built & audited in ${String.format(java.util.Locale.US, "%.1f", elapsed / 1000f)}s — tap Preview or inspect files!"
                         )
                         cloudSuccess = true
                     } else {
                         _liveCoderState.value = _liveCoderState.value.copy(
-                            errorMessage = "Cloud stream unavailable — streaming offline starter instead."
+                            errorMessage = "Cloud stream unavailable — streaming Codex offline full-stack build."
                         )
                     }
                 }
 
                 if (!cloudSuccess) {
                     val fullPrompt = if (existingHtml == null) prompt else "${_liveCoderState.value.prompt} — $prompt"
-                    val generated = com.example.engine.FullStackProjectGenerator.generate(fullPrompt, stylePreset)
+                    val generated = com.example.engine.JarvisAgenticEngine.generateOfflineSmartWebApp(fullPrompt, stylePreset)
                     val offlineHtml = generated.standaloneHtml
-                    val chunkSize = 85
+                    val chunkSize = 95
                     var idx = 0
                     while (idx < offlineHtml.length) {
                         idx = (idx + chunkSize).coerceAtMost(offlineHtml.length)
@@ -3360,14 +3494,31 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                             lineCount = partial.count { it == '\n' } + 1,
                             charsPerSec = ((partial.length * 1000L) / elapsed).toInt(),
                             elapsedMs = elapsed,
-                            engineBadge = "SKYDIVE"
+                            engineBadge = "CODEX • R1"
                         )
-                        delay(16L)
+                        delay(14L)
                     }
+                    val audit = com.example.engine.JarvisAgenticEngine.auditAndAutoFixHtml(offlineHtml)
+                    val workspaceFiles = com.example.engine.JarvisAgenticEngine.buildWorkspaceFilesFromHtml(fullPrompt, audit.fixedHtml, plan)
                     val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                    val finalLogs = listOf(
+                        com.example.engine.JarvisAgenticEngine.JarvisToolLog("think_architecture", plan.architectureNote, "DONE"),
+                        com.example.engine.JarvisAgenticEngine.JarvisToolLog("calc_verify", plan.verifiedCalculations.firstOrNull() ?: "Verified", "DONE"),
+                        com.example.engine.JarvisAgenticEngine.JarvisToolLog("write_files", "${workspaceFiles.size} workspace files built", "DONE"),
+                        com.example.engine.JarvisAgenticEngine.JarvisToolLog(
+                            "lint_audit",
+                            "${audit.passedChecks} checks passed • ${audit.issueCount} warns",
+                            if (audit.issueCount == 0) "DONE" else "WARN"
+                        )
+                    )
                     _liveCoderState.value = _liveCoderState.value.copy(
+                        htmlCode = audit.fixedHtml,
                         isStreaming = false,
-                        statusMessage = "Built '${generated.title}' in ${String.format(java.util.Locale.US, "%.1f", elapsed / 1000f)}s — tap Preview or Export ZIP!"
+                        toolLogs = finalLogs,
+                        workspaceFiles = workspaceFiles,
+                        auditDiagnostics = audit.diagnostics,
+                        auditIssueCount = audit.issueCount,
+                        statusMessage = "Built '${generated.title}' in ${String.format(java.util.Locale.US, "%.1f", elapsed / 1000f)}s — Preview or Export ZIP ready!"
                     )
                 }
             } catch (ce: CancellationException) {

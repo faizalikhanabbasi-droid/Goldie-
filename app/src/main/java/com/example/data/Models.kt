@@ -278,13 +278,20 @@ data class LiveCoderUiState(
     val stylePreset: String = "Obsidian Gold",
     val htmlCode: String = "",
     val isStreaming: Boolean = false,
-    val engineBadge: String = "SMART",
+    val engineBadge: String = "CODEX • R1",
     val charsPerSec: Int = 0,
     val elapsedMs: Long = 0L,
     val lineCount: Int = 0,
     val viewMode: LiveCoderViewMode = LiveCoderViewMode.CODE,
-    val statusMessage: String = "Ready — tap a preset or speak what to build.",
+    val statusMessage: String = "Ready — Sir, mujhse seedha baat karke koi bhi app/website banwayein.",
     val errorMessage: String? = null,
-    val savedProjectId: Long? = null
+    val savedProjectId: Long? = null,
+    val reasoningSteps: List<String> = emptyList(),
+    val toolLogs: List<com.example.engine.JarvisAgenticEngine.JarvisToolLog> = emptyList(),
+    val verifiedCalculations: List<String> = emptyList(),
+    val workspaceFiles: List<com.example.engine.FullStackProjectGenerator.ProjectFile> = emptyList(),
+    val selectedFilePath: String = "index.html",
+    val auditDiagnostics: List<String> = emptyList(),
+    val auditIssueCount: Int = 0
 )
 

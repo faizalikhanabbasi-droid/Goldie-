@@ -605,6 +605,7 @@ fun GoldyApp(
                                 initialPrompt = activeSub.initialPrompt,
                                 state = imageCreatorState,
                                 onGenerateImage = vm::generateAiImage,
+                                onGenerateDirectedImage = vm::generateDirectedAiImage,
                                 onResetState = vm::resetImageCreatorState,
                                 onBack = vm::closeSubScreen,
                                 onShowToast = vm::showToast
@@ -669,6 +670,8 @@ fun GoldyApp(
                                 onStopStream = vm::stopLiveCoderStream,
                                 onSetViewMode = vm::setLiveCoderViewMode,
                                 onSetStylePreset = vm::setLiveCoderStylePreset,
+                                onSelectFile = vm::selectLiveCoderFile,
+                                onRunAudit = vm::runLiveCoderAuditNow,
                                 onVoiceCommandClick = {
                                     if (voiceState is VoiceListenState.ActiveListening) {
                                         vm.stopVoice()

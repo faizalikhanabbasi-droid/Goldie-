@@ -37,15 +37,22 @@ object FreeImageGenerator {
     private const val MAX_POLL_ATTEMPTS = 20
     private const val POLL_INTERVAL_MS = 2_500L
 
-    suspend fun generateImage(prompt: String): Result<Bitmap> = withContext(Dispatchers.IO) {
+    suspend fun generateImage(
+        prompt: String,
+        width: Int = 512,
+        height: Int = 512,
+        seed: Int? = null
+    ): Result<Bitmap> = withContext(Dispatchers.IO) {
         val clean = prompt.trim()
         if (clean.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("Please enter an image prompt first."))
         }
+        val safeW = width.coerceIn(384, 1024)
+        val safeH = height.coerceIn(384, 1024)
 
         // 1. Primary Engine: Instant, 100% free Pollinations AI (no API key, no 402 payment errors)
         try {
-            val bitmap = fetchPollinationsImage(clean)
+            val bitmap = fetchPollinationsImage(clean, safeW, safeH, seed)
             if (bitmap != null) {
                 return@withContext Result.success(bitmap)
             }
@@ -81,10 +88,10 @@ object FreeImageGenerator {
         }
     }
 
-    private fun fetchPollinationsImage(prompt: String): Bitmap? {
-        val seed = Random.nextInt(100000, 999999)
+    private fun fetchPollinationsImage(prompt: String, width: Int, height: Int, seedOverride: Int?): Bitmap? {
+        val seed = seedOverride ?: Random.nextInt(100000, 999999)
         val encodedPrompt = URLEncoder.encode(prompt, "UTF-8")
-        val urlStr = "https://image.pollinations.ai/prompt/$encodedPrompt?width=512&height=512&nologo=true&seed=$seed&model=flux"
+        val urlStr = "https://image.pollinations.ai/prompt/$encodedPrompt?width=$width&height=$height&nologo=true&seed=$seed&model=flux"
         
         val conn = (URL(urlStr).openConnection() as? HttpURLConnection) ?: return null
         return try {

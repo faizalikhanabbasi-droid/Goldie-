@@ -519,12 +519,13 @@ class GeminiAiService(private val context: Context) {
         existingHtml: String?,
         stylePreset: String,
         userName: String,
+        reasoningPlan: JarvisAgenticEngine.JarvisReasoningPlan? = null,
         onPartial: (String) -> Unit
     ): Result<String> {
         if (!isCloudReady()) return Result.failure(missingCloudError())
-        val prompt = SkydivePrompt.buildWebsitePrompt(idea, existingHtml, stylePreset, userName)
+        val prompt = SkydivePrompt.buildWebsitePrompt(idea, existingHtml, stylePreset, userName, reasoningPlan)
         return completeText(
-            systemInstruction = "You are J.A.R.V.I.S. Pro Builder serving $userName Sir. Output clean, complete, runnable, zero-TODO production code with zero fluff or extra preamble.",
+            systemInstruction = "You are J.A.R.V.I.S. Codex + Claude + DeepSeek Principal Engineer serving $userName Sir. Output clean, complete, mathematically verified, runnable, zero-TODO production HTML5/CSS/JS with zero fluff.",
             prompt = prompt,
             primaryModel = "gemini-4-hydrogen",
             primaryLevel = ThinkingLevel.MEDIUM,
