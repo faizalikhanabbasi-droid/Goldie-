@@ -219,13 +219,13 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             startForeground(NOTIFICATION_ID, notification)
         }
 
-        if (canDrawOverlay(this)) {
-            showBubble()
+        if (canDrawOverlay(this) || hasMicPermission(this)) {
+            // Start in background wake word mode (no 24/7 bubble clutter on screen, like Siri/Gemini)
             mainHandler.postDelayed({
                 if (shouldRunBackgroundWake() && !isAppInForeground) {
                     startBackgroundWakeListening()
                 }
-            }, 600L)
+            }, 500L)
         } else {
             stopSelf()
         }
