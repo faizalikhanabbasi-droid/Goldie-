@@ -8,6 +8,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -60,10 +62,26 @@ jobs:
           fi
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: |
+          ./gradlew assembleDebug --stacktrace
+          mkdir -p release-out
+          cp app/build/outputs/apk/debug/app-debug.apk release-out/Goldy-Assistant.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Goldy-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: release-out/Goldy-Assistant.apk
+          compression-level: 0
+
+      - name: Publish Direct APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --yes 2>/dev/null || true
+          git tag -d latest 2>/dev/null || true
+          git push origin :refs/tags/latest 2>/dev/null || true
+          gh release create latest release-out/Goldy-Assistant.apk \
+            --title "Goldy Assistant Latest (Direct APK)" \
+            --notes "Direct APK download. Tap Goldy-Assistant.apk below on your phone to install directly without extracting ZIP." \
+            --clobber || true
