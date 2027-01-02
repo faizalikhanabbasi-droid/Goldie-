@@ -196,6 +196,12 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     private val _imageCreatorAutoPrompt = MutableStateFlow<String?>(null)
     val imageCreatorAutoPrompt: StateFlow<String?> = _imageCreatorAutoPrompt.asStateFlow()
 
+    // Online AI Brain (Cloud Gemini) states
+    private val _cloudAIReply = MutableStateFlow<String?>(null)
+    val cloudAIReply: StateFlow<String?> = _cloudAIReply.asStateFlow()
+    private val _cloudAIEnabled = MutableStateFlow(false)
+    val cloudAIEnabled: StateFlow<Boolean> = _cloudAIEnabled.asStateFlow()
+
     // GitHub Skill Search & Import states
     private val _githubSearchState = MutableStateFlow<AsyncResultState<List<GitHubRepoResult>>>(AsyncResultState.Idle)
     val githubSearchState: StateFlow<AsyncResultState<List<GitHubRepoResult>>> = _githubSearchState.asStateFlow()
@@ -751,6 +757,64 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 _agentRunning.value = false
                 return@launch
+            }
+
+            // ONLINE AI BRAIN: Cloud Gemini as primary chat brain (when API key set)
+            if (attachment == null && settings.value.geminiApiKey.isNotBlank()) {
+                _streamingReply.value = ""
+                try {
+                    val needsWeb = effectiveQuery.contains("search", ignoreCase = true) ||
+                        effectiveQuery.contains("latest", ignoreCase = true) ||
+                        effectiveQuery.contains("news", ignoreCase = true) ||
+                        effectiveQuery.contains("weather", ignoreCase = true) ||
+                        effectiveQuery.contains("research", ignoreCase = true) ||
+                        effectiveQuery.contains("internet par", ignoreCase = true)
+                    val webInfo = if (needsWeb) {
+                        InternetExplorerService.searchLiveWeb(
+                            rawQuery = effectiveQuery,
+                            preferHindi = cfg.language == AssistantLanguage.HINDI
+                        )
+                    } else null
+                    val knowledge = dataPackManager.searchKnowledge(effectiveQuery, maxMatches = 3)
+                    val context = buildString {
+                        if (webInfo != null) append("Live web: ${webInfo.title}: ${webInfo.summary}\n")
+                        if (knowledge.isNotEmpty()) {
+                            append("User's local knowledge:\n")
+                            knowledge.forEachIndexed { idx, s -> append("[${idx + 1}] $s\n") }
+                        }
+                    }
+                    val userPrompt = if (context.isNotBlank()) {
+                        "$effectiveQuery\n\n<CONTEXT>\n${context.take(1800)}\n</CONTEXT>"
+                    } else effectiveQuery
+                    val systemPrompt = StudioBrainEngine.chatSystemPrompt(cfg)
+                    val cloudReply = runCloudAIBrain(
+                        prompt = userPrompt,
+                        systemPrompt = systemPrompt,
+                        onPartial = { partial -> _streamingReply.value = partial }
+                    )
+                    _streamingReply.value = null
+                    if (cloudReply.isSuccess) {
+                        val reply = cloudReply.getOrThrow()
+                        val savedId = repository.addMessage(
+                            role = "goldy",
+                            text = reply,
+                            languageCode = cfg.language.code,
+                            engineBadge = "CLOUD AI",
+                            connectorAction = webInfo?.title?.take(24)?.let { "Web • $it" }
+                        )
+                        if (cfg.autoSpeakEnabled) {
+                            speakWithTone(reply, messageId = savedId)
+                        } else {
+                            _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+                        }
+                        return@launch
+                    } else {
+                        _toastMessage.value = "Cloud AI failed, falling back to local."
+                    }
+                } catch (e: Exception) {
+                    _streamingReply.value = null
+                    _toastMessage.value = "Cloud AI error: ${e.localizedMessage}. Falling back to local."
+                }
             }
 
             // PRIMARY BRAIN: real streaming answers from the on-device LLM (no internet / API key needed)
@@ -2122,6 +2186,41 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 _agentRunning.value = false
                 _toastMessage.value = "Multi-agent task failed: ${e.localizedMessage}"
             }
+        }
+    }
+
+    /**
+     * Online AI Brain: Cloud Gemini as the primary chat brain.
+     * Streams partial responses back to UI via onPartial callback.
+     */
+    suspend fun runCloudAIBrain(
+        prompt: String,
+        systemPrompt: String,
+        onPartial: (String) -> Unit
+    ): Result<String> {
+        val key = settings.value.geminiApiKey
+        if (key.isBlank()) {
+            return Result.failure(IllegalStateException("Gemini API key is not set."))
+        }
+        _cloudAIEnabled.value = true
+        return try {
+            val result = geminiService.generateText(
+                systemInstruction = systemPrompt,
+                prompt = prompt,
+                primaryModel = "gemini-2.0-flash",
+                fallbackModel = "gemini-1.5-flash",
+                maxOutputTokens = 1024,
+                onPartial = { partial ->
+                    _cloudAIReply.value = partial
+                    onPartial(partial)
+                },
+                timeoutMs = 20_000L
+            )
+            _cloudAIReply.value = null
+            result
+        } catch (e: Exception) {
+            _cloudAIReply.value = null
+            Result.failure(e)
         }
     }
 
