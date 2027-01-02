@@ -46,6 +46,9 @@ import com.example.engine.DataPackStatus
 import com.example.engine.FullStackProjectGenerator
 import com.example.engine.FreeImageGenerator
 import com.example.engine.ProjectExportHelper
+import com.example.engine.AgentOrchestrator
+import com.example.engine.AgentResult
+import com.example.engine.AgentTask
 import com.example.engine.UltraPackInfo
 import com.example.engine.UltraPackManager
 import com.example.engine.VideoStudioEngine
@@ -212,6 +215,16 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     val ultraPackInfo: StateFlow<UltraPackInfo?> = _ultraPackInfo.asStateFlow()
     private val _ultraPackProgress = MutableStateFlow<Int?>(null)
     val ultraPackProgress: StateFlow<Int?> = _ultraPackProgress.asStateFlow()
+
+    // Multi-Agent Orchestrator state
+    private val _agentResults = MutableStateFlow<MutableList<AgentResult>>(mutableListOf())
+    val agentResults: StateFlow<MutableList<AgentResult>> = _agentResults.asStateFlow()
+    private val _agentRunning = MutableStateFlow(false)
+    val agentRunning: StateFlow<Boolean> = _agentRunning.asStateFlow()
+
+    fun clearAgentResults() {
+        _agentResults.value = mutableListOf()
+    }
 
     // External Data Pack / OBB / Local Knowledge state
     private val _dataPackStatus = MutableStateFlow(DataPackStatus())
@@ -701,6 +714,43 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     return@launch
                 }
+            }
+
+            // Multi-Agent Orchestrator: Goldy (manager) → Jarvis / Friday / Ultron / Nova
+            val agentTaskType = AgentOrchestrator.detectTaskType(effectiveQuery)
+            if (agentTaskType != "UNKNOWN") {
+                _agentRunning.value = true
+                clearAgentResults()
+                val task = AgentTask(type = agentTaskType, prompt = effectiveQuery)
+                try {
+                    val results = AgentOrchestrator.orchestrate(context, task)
+                    _agentResults.value = results
+                    results.forEach { res ->
+                        val savedId = repository.addMessage(
+                            role = "goldy",
+                            text = "[${res.agent}] ${res.message}" +
+                                (res.data?.let { "\n${it.take(400)}" } ?: ""),
+                            languageCode = cfg.language.code,
+                            engineBadge = "${res.agent.toUpperCase()} AI",
+                            connectorAction = res.type
+                        )
+                        if (cfg.autoSpeakEnabled) {
+                            speakWithTone(res.message, messageId = savedId)
+                        }
+                    }
+                    // Open relevant studio automatically for build/make tasks
+                    when (agentTaskType) {
+                        "BUILD_APP" -> openSubScreen(SubScreen.AppMaker)
+                        "MAKE_3D" -> openSubScreen(SubScreen.ThreeDStudio(effectiveQuery))
+                        "EDIT_VIDEO" -> openSubScreen(SubScreen.VideoStudio)
+                        "GENERATE_IMAGE" -> openSubScreen(SubScreen.ImageCreatorStudio)
+                    }
+                } catch (e: Exception) {
+                    _agentRunning.value = false
+                    _toastMessage.value = "Multi-agent task failed: ${e.localizedMessage}"
+                }
+                _agentRunning.value = false
+                return@launch
             }
 
             // PRIMARY BRAIN: real streaming answers from the on-device LLM (no internet / API key needed)
@@ -2051,6 +2101,30 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun consumeImageCreatorAutoPrompt() {
         _imageCreatorAutoPrompt.value = null
+    }
+
+    /**
+     * Runs the multi-agent orchestrator on a free-text prompt.
+     * Goldy decides which specialist agent(s) handle the task.
+     */
+    fun runAgentTask(prompt: String, onComplete: (List<AgentResult>) -> Unit = {}) {
+        val taskType = AgentOrchestrator.detectTaskType(prompt)
+        val task = AgentTask(type = taskType, prompt = prompt)
+        _agentRunning.value = true
+        clearAgentResults()
+        viewModelScope.launch {
+            try {
+                val results = AgentOrchestrator.orchestrate(context, task) { res ->
+                    _agentResults.value = (_agentResults.value + res)
+                }
+                _agentResults.value = results
+                _agentRunning.value = false
+                onComplete(results)
+            } catch (e: Exception) {
+                _agentRunning.value = false
+                _toastMessage.value = "Multi-agent task failed: ${e.localizedMessage}"
+            }
+        }
     }
 
     // ========================================================================
