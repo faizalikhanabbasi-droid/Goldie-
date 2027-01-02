@@ -51,7 +51,7 @@ object AgentOrchestrator {
     suspend fun orchestrate(
         context: Context,
         task: AgentTask,
-        onResult: (AgentResult) -> Unit
+        onResult: (AgentResult) -> Unit = {}
     ): List<AgentResult> = withContext(Dispatchers.IO) {
         val results = mutableListOf<AgentResult>()
 
@@ -197,7 +197,7 @@ object AgentOrchestrator {
             append("3. Export as MP4 to gallery\n")
             append("Note: Full AI text-to-video needs a cloud video model; offline this produces an edit plan + local clip tools.")
         }
-        AgentResult(
+        return AgentResult(
             agent = "Friday",
             type = "GENERATE_VIDEO",
             success = true,

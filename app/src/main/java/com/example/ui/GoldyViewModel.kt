@@ -724,14 +724,14 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 val task = AgentTask(type = agentTaskType, prompt = effectiveQuery)
                 try {
                     val results = AgentOrchestrator.orchestrate(context, task)
-                    _agentResults.value = results
+                    _agentResults.value = results.toMutableList()
                     results.forEach { res ->
                         val savedId = repository.addMessage(
                             role = "goldy",
                             text = "[${res.agent}] ${res.message}" +
                                 (res.data?.let { "\n${it.take(400)}" } ?: ""),
                             languageCode = cfg.language.code,
-                            engineBadge = "${res.agent.toUpperCase()} AI",
+                            engineBadge = "${res.agent.uppercase()} AI",
                             connectorAction = res.type
                         )
                         if (cfg.autoSpeakEnabled) {
@@ -2114,10 +2114,8 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         clearAgentResults()
         viewModelScope.launch {
             try {
-                val results = AgentOrchestrator.orchestrate(context, task) { res ->
-                    _agentResults.value = (_agentResults.value + res)
-                }
-                _agentResults.value = results
+                val results = AgentOrchestrator.orchestrate(context, task)
+                _agentResults.value = results.toMutableList()
                 _agentRunning.value = false
                 onComplete(results)
             } catch (e: Exception) {
