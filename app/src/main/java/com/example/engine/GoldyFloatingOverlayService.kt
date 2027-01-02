@@ -43,6 +43,11 @@ import com.example.data.AssistantLanguage
 import com.example.data.repository.SettingsRepository
 import java.util.Locale
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Liquid Glass Gemini-style draggable floating Goldy orb + expandable live voice & screen pill.
@@ -61,15 +66,26 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         private const val CHANNEL_ID = "goldy_floating_overlay"
         private const val NOTIFICATION_ID = 4401
         const val ACTION_STOP = "com.example.goldy.OVERLAY_STOP"
+        const val ACTION_REFRESH_WAKE = "com.example.goldy.OVERLAY_REFRESH_WAKE"
+        const val ACTION_PAUSE_WAKE = "com.example.goldy.OVERLAY_PAUSE_WAKE"
 
         @Volatile
         var isRunning: Boolean = false
             private set
 
+        @Volatile
+        var isAppInForeground: Boolean = false
+
         fun canDrawOverlay(context: Context): Boolean =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 Settings.canDrawOverlays(context)
             } else true
+
+        fun hasMicPermission(context: Context): Boolean =
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
 
         fun start(context: Context) {
             if (!canDrawOverlay(context)) return
@@ -84,6 +100,28 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         fun stop(context: Context) {
             context.stopService(Intent(context, GoldyFloatingOverlayService::class.java))
         }
+
+        fun notifyWakeSettingChanged(context: Context) {
+            if (!isRunning) return
+            runCatching {
+                context.startService(
+                    Intent(context, GoldyFloatingOverlayService::class.java).apply {
+                        action = ACTION_REFRESH_WAKE
+                    }
+                )
+            }
+        }
+
+        fun pauseWakeForApp(context: Context) {
+            if (!isRunning) return
+            runCatching {
+                context.startService(
+                    Intent(context, GoldyFloatingOverlayService::class.java).apply {
+                        action = ACTION_PAUSE_WAKE
+                    }
+                )
+            }
+        }
     }
 
     private lateinit var windowManager: WindowManager
@@ -91,6 +129,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
     private lateinit var connectorManager: PhoneConnectorManager
     private lateinit var localEngine: LocalAssistantEngine
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var bubbleView: View? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
@@ -100,14 +139,25 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
     private var statusTextView: TextView? = null
     private var replyTextView: TextView? = null
     private var micButtonView: TextView? = null
+    private var wakeButtonView: TextView? = null
     private var screenShareButtonView: TextView? = null
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var isListening = false
+    private var isWakeModeActive = false
+    private var wakeRestartPending = false
+    private var wakeConsecutiveErrors = 0
     private var isPillExpanded = false
     private var isScreenShareActive = false
+
+    private val wakeRestartRunnable = Runnable {
+        wakeRestartPending = false
+        if (isRunning && !isAppInForeground && !isListening && shouldRunBackgroundWake()) {
+            startBackgroundWakeListening()
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -121,43 +171,110 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         // Ensure only one Goldy mic/TTS owner at any instant
         GoldyVoiceController.onBeforeAppVoice = {
-            runCatching {
-                speechRecognizer?.stopListening()
-                speechRecognizer?.cancel()
-                speechRecognizer?.destroy()
-            }
-            speechRecognizer = null
-            isListening = false
+            pauseWakeListenerOnly()
             runCatching { tts?.stop() }
         }
 
         createNotificationChannel()
         val notification = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
+            val fgsType = if (hasMicPermission(this)) {
                 android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
                     android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-            )
+            } else {
+                android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            }
+            try {
+                startForeground(NOTIFICATION_ID, notification, fgsType)
+            } catch (_: SecurityException) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                )
+            }
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
 
         if (canDrawOverlay(this)) {
             showBubble()
+            mainHandler.postDelayed({
+                if (shouldRunBackgroundWake() && !isAppInForeground) {
+                    startBackgroundWakeListening()
+                }
+            }, 600L)
         } else {
             stopSelf()
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            settingsRepo.update { it.copy(floatingOverlayEnabled = false) }
-            stopSelf()
-            return START_NOT_STICKY
+        when (intent?.action) {
+            ACTION_STOP -> {
+                settingsRepo.update { it.copy(floatingOverlayEnabled = false) }
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_PAUSE_WAKE -> {
+                pauseWakeListenerOnly()
+                return START_STICKY
+            }
+            ACTION_REFRESH_WAKE -> {
+                if (shouldRunBackgroundWake() && !isAppInForeground) {
+                    startBackgroundWakeListening()
+                } else {
+                    pauseWakeListenerOnly()
+                }
+                updateWakeButtonUi()
+                return START_STICKY
+            }
         }
         return START_STICKY
+    }
+
+    private fun shouldRunBackgroundWake(): Boolean =
+        settingsRepo.settings.value.wakeWordEnabled &&
+            hasMicPermission(this) &&
+            SpeechRecognizer.isRecognitionAvailable(this)
+
+    private fun pauseWakeListenerOnly() {
+        mainHandler.removeCallbacks(wakeRestartRunnable)
+        wakeRestartPending = false
+        isWakeModeActive = false
+        if (isListening) {
+            isListening = false
+            runCatching {
+                speechRecognizer?.stopListening()
+                speechRecognizer?.cancel()
+                speechRecognizer?.destroy()
+            }
+            speechRecognizer = null
+            micButtonView?.text = "Speak"
+        }
+    }
+
+    private fun scheduleWakeRestart(delayMs: Long) {
+        if (!shouldRunBackgroundWake() || isAppInForeground || wakeRestartPending) return
+        wakeRestartPending = true
+        mainHandler.postDelayed(wakeRestartRunnable, delayMs)
+    }
+
+    private fun playWakeChime() {
+        runCatching {
+            val tg = android.media.ToneGenerator(android.media.AudioManager.STREAM_NOTIFICATION, 45)
+            tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 120)
+            mainHandler.postDelayed({ runCatching { tg.release() } }, 220L)
+        }
+    }
+
+    private fun updateWakeButtonUi() {
+        val wakeOn = settingsRepo.settings.value.wakeWordEnabled
+        wakeButtonView?.let { btn ->
+            btn.text = if (wakeOn) "Wake ON" else "Wake"
+            btn.setTextColor(if (wakeOn) Color.BLACK else Color.WHITE)
+            btn.background = makeButtonDrawable(filled = wakeOn)
+        }
     }
 
     override fun onInit(status: Int) {
@@ -477,6 +594,28 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         }
         screenShareButtonView = screenBtn
 
+        val wakeBtn = makePillButton(
+            label = if (cfg.wakeWordEnabled) "Wake ON" else "Wake",
+            filled = cfg.wakeWordEnabled
+        ) {
+            val next = !settingsRepo.settings.value.wakeWordEnabled
+            settingsRepo.update { it.copy(wakeWordEnabled = next) }
+            updateWakeButtonUi()
+            if (next) {
+                if (!hasMicPermission(this)) {
+                    statusTextView?.text = "Mic permission needed in Goldy app"
+                    replyTextView?.text = "Pehle Goldy app open karke Mic permission Allow karein, phir Wake ON karein."
+                } else {
+                    statusTextView?.text = "Hands-free ON • Say \"${cfg.wakeWord}\""
+                    if (!isAppInForeground) startBackgroundWakeListening()
+                }
+            } else {
+                pauseWakeListenerOnly()
+                statusTextView?.text = "Hands-free Wake OFF"
+            }
+        }
+        wakeButtonView = wakeBtn
+
         val openBtn = makePillButton("Chat", filled = false) {
             hideVoicePill()
             val launch = Intent(this, MainActivity::class.java).apply {
@@ -489,14 +628,16 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             stopSelf()
         }
         val micBtn = makePillButton("Speak", filled = true) {
-            if (isListening) stopListening() else startListening()
+            if (isListening && !isWakeModeActive) stopListening() else startListening(wakeMode = false)
         }
         micButtonView = micBtn
 
         actions.addView(screenBtn)
-        actions.addView(spacer(dp(6)))
+        actions.addView(spacer(dp(5)))
+        actions.addView(wakeBtn)
+        actions.addView(spacer(dp(5)))
         actions.addView(openBtn)
-        actions.addView(spacer(dp(6)))
+        actions.addView(spacer(dp(5)))
         actions.addView(hideBtn)
         actions.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         actions.addView(micBtn)
@@ -578,7 +719,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun hideVoicePill() {
-        stopListening()
+        if (!isWakeModeActive) stopListening()
         pillView?.let { v ->
             try {
                 windowManager.removeView(v)
@@ -589,38 +730,57 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         statusTextView = null
         replyTextView = null
         micButtonView = null
+        wakeButtonView = null
         screenShareButtonView = null
         isPillExpanded = false
         updateBubbleGlow(active = isScreenShareActive)
+        if (shouldRunBackgroundWake() && !isAppInForeground && !isListening) {
+            scheduleWakeRestart(600L)
+        }
     }
 
-    private fun startListening() {
+    private fun startBackgroundWakeListening() {
+        if (!shouldRunBackgroundWake() || isAppInForeground) return
+        startListening(wakeMode = true)
+    }
+
+    private fun startListening(wakeMode: Boolean = false) {
         // Release main app's recognizer/TTS before opening the overlay mic
-        GoldyVoiceController.releaseActiveVoiceHardware()
-        val hasMic = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasMic) {
-            statusTextView?.text = "Mic permission needed"
-            replyTextView?.text = "Pehle Goldy app open karke Microphone permission Allow karo, phir yahan Speak dabao."
+        if (!wakeMode) {
+            GoldyVoiceController.releaseActiveVoiceHardware()
+        }
+        if (!hasMicPermission(this)) {
+            if (!wakeMode) {
+                statusTextView?.text = "Mic permission needed"
+                replyTextView?.text = "Pehle Goldy app open karke Microphone permission Allow karo, phir yahan Speak dabao."
+            }
             return
         }
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            statusTextView?.text = "Speech recognizer unavailable"
+            if (!wakeMode) statusTextView?.text = "Speech recognizer unavailable"
             return
         }
-        tts?.stop()
+        if (!wakeMode) tts?.stop()
+        mainHandler.removeCallbacks(wakeRestartRunnable)
+        wakeRestartPending = false
         val cfg = settingsRepo.settings.value
+        val sessionWakeMode = wakeMode
+        isWakeModeActive = sessionWakeMode
         try {
-            speechRecognizer?.destroy()
+            runCatching {
+                speechRecognizer?.stopListening()
+                speechRecognizer?.cancel()
+                speechRecognizer?.destroy()
+            }
             speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
                         isListening = true
-                        statusTextView?.text = "Listening to ${cfg.userName}…"
-                        micButtonView?.text = "Stop"
-                        updateBubbleGlow(active = true)
+                        if (!sessionWakeMode) {
+                            statusTextView?.text = "Listening to ${cfg.userName}…"
+                            micButtonView?.text = "Stop"
+                            updateBubbleGlow(active = true)
+                        }
                     }
 
                     override fun onBeginningOfSpeech() {}
@@ -628,33 +788,73 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                     override fun onBufferReceived(buffer: ByteArray?) {}
 
                     override fun onEndOfSpeech() {
-                        statusTextView?.text = "Thinking…"
+                        if (!sessionWakeMode) statusTextView?.text = "Thinking…"
                     }
 
                     override fun onError(error: Int) {
                         isListening = false
-                        micButtonView?.text = "Speak"
-                        statusTextView?.text = when (error) {
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission needed"
-                            SpeechRecognizer.ERROR_AUDIO -> "Mic busy — close other audio apps"
-                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Check internet or offline voice pack"
-                            else -> "Tap Speak to try again ($error)"
+                        if (sessionWakeMode) {
+                            if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS || error == SpeechRecognizer.ERROR_AUDIO) {
+                                isWakeModeActive = false
+                                return
+                            }
+                            wakeConsecutiveErrors = (wakeConsecutiveErrors + 1).coerceAtMost(8)
+                            val delayMs = when (error) {
+                                SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> 500L
+                                SpeechRecognizer.ERROR_RECOGNIZER_BUSY, SpeechRecognizer.ERROR_CLIENT -> 1400L
+                                else -> (1000L * wakeConsecutiveErrors).coerceAtMost(4500L)
+                            }
+                            scheduleWakeRestart(delayMs)
+                        } else {
+                            micButtonView?.text = "Speak"
+                            statusTextView?.text = when (error) {
+                                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission needed"
+                                SpeechRecognizer.ERROR_AUDIO -> "Mic busy — close other audio apps"
+                                SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Check internet or offline voice pack"
+                                else -> "Tap Speak to try again ($error)"
+                            }
+                            updateBubbleGlow(active = isScreenShareActive)
+                            scheduleWakeRestart(1200L)
                         }
-                        updateBubbleGlow(active = isScreenShareActive)
                     }
 
                     override fun onResults(results: Bundle?) {
                         isListening = false
-                        micButtonView?.text = "Speak"
+                        wakeConsecutiveErrors = 0
                         val spoken = results
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
                             ?.trim()
                             .orEmpty()
-                        if (spoken.isNotBlank()) {
-                            handleOverlayCommand(spoken)
+                        if (sessionWakeMode) {
+                            val (hasWake, remainder) = localEngine.stripWakeWord(spoken, cfg.wakeWord)
+                            if (!hasWake) {
+                                scheduleWakeRestart(350L)
+                                return
+                            }
+                            playWakeChime()
+                            showVoicePill()
+                            if (remainder.isBlank()) {
+                                val targetAgent = localEngine.detectWakeTargetAgent(spoken)
+                                val greet = if (targetAgent != null && targetAgent != SquadAgentId.GOLDY) {
+                                    "${targetAgent.displayName} online! Bolo ${cfg.userName}, kya kaam hai?"
+                                } else {
+                                    localEngine.wakeReply(cfg.userName, cfg.language, cfg.voiceTone)
+                                }
+                                showAndSpeak(greet, "Wake Activated • ${targetAgent?.displayName ?: "Goldy"}")
+                                mainHandler.postDelayed({ startListening(wakeMode = false) }, 1400L)
+                            } else {
+                                handleOverlayCommand(spoken)
+                                scheduleWakeRestart(2200L)
+                            }
                         } else {
-                            statusTextView?.text = "Didn't catch that — try again"
+                            micButtonView?.text = "Speak"
+                            if (spoken.isNotBlank()) {
+                                handleOverlayCommand(spoken)
+                            } else {
+                                statusTextView?.text = "Didn't catch that — try again"
+                            }
+                            scheduleWakeRestart(2200L)
                         }
                     }
 
@@ -663,7 +863,9 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
                         if (!partial.isNullOrBlank()) {
-                            replyTextView?.text = "“$partial”"
+                            if (!sessionWakeMode) {
+                                replyTextView?.text = "“$partial”"
+                            }
                         }
                     }
 
@@ -673,18 +875,27 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, cfg.language.speechLocaleTag)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !sessionWakeMode)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, if (sessionWakeMode) 3 else 1)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, sessionWakeMode && wakeConsecutiveErrors >= 2)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (sessionWakeMode) 850L else 1400L)
             }
             speechRecognizer?.startListening(intent)
         } catch (_: Throwable) {
             isListening = false
-            micButtonView?.text = "Speak"
-            statusTextView?.text = "Allow Mic permission in Goldy app"
+            if (sessionWakeMode) {
+                scheduleWakeRestart(2000L)
+            } else {
+                micButtonView?.text = "Speak"
+                statusTextView?.text = "Allow Mic permission in Goldy app"
+            }
         }
     }
 
     private fun stopListening() {
+        mainHandler.removeCallbacks(wakeRestartRunnable)
+        wakeRestartPending = false
+        isWakeModeActive = false
         isListening = false
         micButtonView?.text = "Speak"
         try {
@@ -793,7 +1004,47 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             return
         }
 
-        // 4. Default offline Goldy smart engine
+        // 4. Real-time web search power for Goldy, Jarvis, Ultron, Friday & Vision inside the floating orb!
+        val wakeTarget = localEngine.detectWakeTargetAgent(command) ?: AiSquadManager.routeTask(effective)
+        if (InternetExplorerService.shouldSearchWeb(effective, wakeTarget)) {
+            statusTextView?.text = "${wakeTarget.displayName} • Searching live web…"
+            replyTextView?.text = "Real-time web search chal raha hai for \"${effective.take(60)}\"…"
+            serviceScope.launch {
+                val bundle = InternetExplorerService.searchLiveWebForAgent(
+                    rawQuery = effective,
+                    agent = wakeTarget,
+                    preferHindi = cfg.language == AssistantLanguage.HINDI,
+                    maxResults = 3
+                )
+                mainHandler.post {
+                    if (!bundle.isEmpty) {
+                        val readable = bundle.toReadableReply(cfg.userName, maxItems = 3)
+                            .replace("**", "")
+                        showAndSpeak(readable, "${wakeTarget.displayName} • ${bundle.badgeLabel}")
+                    } else {
+                        val outcome = localEngine.tryExecuteLocalCommand(
+                            rawQuery = effective,
+                            userName = cfg.userName,
+                            language = cfg.language,
+                            enabledConnectors = emptyMap(),
+                            enabledSkills = emptyList(),
+                            voiceTone = cfg.voiceTone
+                        )
+                        val fallback = if (outcome.handled) outcome.reply else localEngine.fallbackReply(
+                            userName = cfg.userName,
+                            query = effective,
+                            language = cfg.language,
+                            isHybrid = false,
+                            voiceTone = cfg.voiceTone
+                        )
+                        showAndSpeak(fallback, "${wakeTarget.displayName} • Offline Reply")
+                    }
+                }
+            }
+            return
+        }
+
+        // 5. Default offline Goldy smart engine
         val outcome = localEngine.tryExecuteLocalCommand(
             rawQuery = effective,
             userName = cfg.userName,
@@ -813,7 +1064,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                 voiceTone = cfg.voiceTone
             )
         }
-        showAndSpeak(reply, "Goldy • Liquid Smart AI")
+        showAndSpeak(reply, "${wakeTarget.displayName} • Liquid Smart AI")
     }
 
     private fun showAndSpeak(reply: String, badge: String) {
@@ -872,6 +1123,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         isRunning = false
+        serviceScope.cancel()
         mainHandler.removeCallbacksAndMessages(null)
         hideVoicePill()
         bubbleView?.let { v ->

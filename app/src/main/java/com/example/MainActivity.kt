@@ -105,6 +105,7 @@ import com.example.ui.theme.PureWhite
 
 class MainActivity : ComponentActivity() {
     private val assistTriggerTick = mutableIntStateOf(0)
+    private val open3dPromptState = mutableStateOf("")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,10 +116,17 @@ class MainActivity : ComponentActivity() {
         if (isAssistIntent(intent)) {
             assistTriggerTick.intValue += 1
         }
+        intent?.getStringExtra("open_3d_prompt")?.takeIf { it.isNotBlank() }?.let {
+            open3dPromptState.value = it
+        }
 
         enableEdgeToEdge()
         setContent {
-            GoldyApp(assistTriggerTick = assistTriggerTick.intValue)
+            GoldyApp(
+                assistTriggerTick = assistTriggerTick.intValue,
+                pending3dPrompt = open3dPromptState.value,
+                onConsumed3dPrompt = { open3dPromptState.value = "" }
+            )
         }
     }
 
@@ -127,6 +135,9 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (isAssistIntent(intent)) {
             assistTriggerTick.intValue += 1
+        }
+        intent.getStringExtra("open_3d_prompt")?.takeIf { it.isNotBlank() }?.let {
+            open3dPromptState.value = it
         }
     }
 
@@ -154,6 +165,8 @@ private val GOLDY_NAV_ITEMS = listOf(
 @Composable
 fun GoldyApp(
     assistTriggerTick: Int = 0,
+    pending3dPrompt: String = "",
+    onConsumed3dPrompt: () -> Unit = {},
     vm: GoldyViewModel = viewModel()
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -192,6 +205,8 @@ fun GoldyApp(
     val liveCoderState by vm.liveCoderState.collectAsStateWithLifecycle()
     val squadState by vm.squadState.collectAsStateWithLifecycle()
     val screenShareState by vm.screenShareState.collectAsStateWithLifecycle()
+    val ultraPackInfo by vm.ultraPackInfo.collectAsStateWithLifecycle()
+    val ultraPackProgress by vm.ultraPackProgress.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -202,6 +217,7 @@ fun GoldyApp(
         )
     }
     var isScreenAccessEnabled by remember { mutableStateOf(vm.isScreenServiceEnabled()) }
+    var canDrawOverlay by remember { mutableStateOf(vm.canDrawOverlay()) }
     var hasContactsPermission by remember { mutableStateOf(vm.hasContactsPermission()) }
     var hasCallPermissions by remember { mutableStateOf(vm.hasCallPermissions()) }
     var pendingEnableWakeWord by remember { mutableStateOf(false) }
@@ -210,16 +226,30 @@ fun GoldyApp(
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                hasMicPermission = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.RECORD_AUDIO
-                ) == PackageManager.PERMISSION_GRANTED
-                isScreenAccessEnabled = vm.isScreenServiceEnabled()
-                hasContactsPermission = vm.hasContactsPermission()
-                hasCallPermissions = vm.hasCallPermissions()
-                vm.refreshPermissionsState()
-                vm.refreshPhoneUseServiceState()
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    hasMicPermission = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    isScreenAccessEnabled = vm.isScreenServiceEnabled()
+                    canDrawOverlay = vm.canDrawOverlay()
+                    hasContactsPermission = vm.hasContactsPermission()
+                    hasCallPermissions = vm.hasCallPermissions()
+                    vm.refreshPermissionsState()
+                    vm.refreshPhoneUseServiceState()
+                    vm.refreshUltraPack()
+                    if (settings.floatingOverlayEnabled && canDrawOverlay &&
+                        !com.example.engine.GoldyFloatingOverlayService.isRunning
+                    ) {
+                        com.example.engine.GoldyFloatingOverlayService.start(context)
+                    }
+                    vm.resumeWakeListenerIfNeeded()
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    vm.pauseWakeListenerForBackground()
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -275,6 +305,13 @@ fun GoldyApp(
             } else {
                 micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
             }
+        }
+    }
+
+    LaunchedEffect(pending3dPrompt) {
+        if (pending3dPrompt.isNotBlank()) {
+            vm.openSubScreen(SubScreen.ThreeDStudio(pending3dPrompt))
+            onConsumed3dPrompt()
         }
     }
 
@@ -713,6 +750,9 @@ fun GoldyApp(
                                 onUpdateWakeWord = vm::updateWakeWord,
                                 onSelectLanguage = vm::updateLanguage,
                                 onSelectEngineMode = vm::updateEngineMode,
+                                onUpdateLocalAiEndpoint = vm::updateLocalAiEndpoint,
+                                onUpdateGeminiApiKey = vm::updateGeminiApiKey,
+                                onTestGeminiApiKey = vm::testGeminiApiKey,
                                 onSelectVoiceTone = vm::updateVoiceTone,
                                 onToggleAiFemaleVoice = vm::updateUseAiFemaleVoice,
                                 onToggleWakeWord = { wantOn ->
@@ -728,10 +768,45 @@ fun GoldyApp(
                                 onTestVoice = vm::testVoiceGreeting,
                                 onOpenSystemTtsSettings = vm::openSystemTtsSettings,
                                 isScreenAccessEnabled = isScreenAccessEnabled,
+                                canDrawOverlay = canDrawOverlay,
+                                onToggleFloatingOverlay = { wantOn ->
+                                    if (wantOn && !vm.canDrawOverlay()) {
+                                        vm.showToast("Allow 'Display over other apps' first.")
+                                        vm.openOverlayPermission()
+                                    } else {
+                                        vm.setFloatingOverlayEnabled(wantOn)
+                                        canDrawOverlay = vm.canDrawOverlay()
+                                    }
+                                },
+                                onOpenOverlayPermission = vm::openOverlayPermission,
+                                onToggleAutoAnswerCalls = { wantOn ->
+                                    if (wantOn && !hasCallPermissions) {
+                                        val perms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                            arrayOf(
+                                                Manifest.permission.CALL_PHONE,
+                                                Manifest.permission.ANSWER_PHONE_CALLS,
+                                                Manifest.permission.READ_PHONE_STATE
+                                            )
+                                        } else {
+                                            arrayOf(
+                                                Manifest.permission.CALL_PHONE,
+                                                Manifest.permission.READ_PHONE_STATE
+                                            )
+                                        }
+                                        callPermissionsLauncher.launch(perms)
+                                    }
+                                    vm.setAutoAnswerCallsEnabled(wantOn)
+                                },
                                 onOpenAccessibilitySettings = vm::openAccessibilitySettings,
                                 onOpenDefaultAssistantSettings = vm::openDefaultAssistantSettings,
                                 onOpenSmartLockSettings = vm::openSmartLockSettings,
                                 dataPackStatus = dataPackStatus,
+                                ultraPackInfo = ultraPackInfo,
+                                ultraPackProgress = ultraPackProgress,
+                                onDownloadUltraPack = vm::downloadUltraPack,
+                                onAttachUltraPack = vm::attachUltraPack,
+                                onRefreshUltraPack = vm::refreshUltraPack,
+                                onExportUltraPack = vm::exportUltraPack,
                                 onConnectDataPack = vm::connectDataPack,
                                 onReverifyDataPack = vm::reverifyDataPack,
                                 onDisconnectDataPack = vm::disconnectDataPack,

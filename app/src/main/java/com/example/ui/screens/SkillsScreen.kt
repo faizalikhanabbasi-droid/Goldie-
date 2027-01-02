@@ -160,7 +160,10 @@ fun SkillsScreen(
                             .align(Alignment.CenterStart)
                             .padding(20.dp)
                     ) {
-                        StatusPill(label = "GOLDY MANAGER", accentColor = GoldAccent)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatusPill(label = "GOLDY MANAGER", accentColor = GoldAccent)
+                            StatusPill(label = "LIVE WEB ON", accentColor = EmeraldReady)
+                        }
                         Spacer(Modifier.height(8.dp))
                         Text(
                             text = "AI Squad Command",
@@ -168,9 +171,9 @@ fun SkillsScreen(
                             color = PureWhite
                         )
                         Text(
-                            text = "Goldy manages JARVIS • FRIDAY • ULTRON • VISION",
+                            text = "Real-Time Web Search: Goldy • JARVIS • FRIDAY • ULTRON • VISION",
                             style = MaterialTheme.typography.bodySmall,
-                            color = PureWhite.copy(alpha = 0.82f)
+                            color = PureWhite.copy(alpha = 0.85f)
                         )
                     }
                 }

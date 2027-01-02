@@ -53,6 +53,8 @@ class GoldyVoiceController(
     private var currentWakeMode = false
     private var currentSelectedVoiceName: String = "Auto"
     private var configDirty = true
+    private var preferOfflineNextWake = false
+    private var consecutiveWakeNetworkErrors = 0
     private var mediaPlayer: MediaPlayer? = null
     private var activeSessionId: Long = 0L
     private var playbackCancelled = AtomicBoolean(false)
@@ -316,6 +318,16 @@ class GoldyVoiceController(
     fun isSpeechRecognitionAvailable(): Boolean =
         SpeechRecognizer.isRecognitionAvailable(context)
 
+    fun isCurrentlyListening(): Boolean = isListening
+
+    fun playWakeChime() {
+        runCatching {
+            val tg = android.media.ToneGenerator(AudioManager.STREAM_NOTIFICATION, 45)
+            tg.startTone(android.media.ToneGenerator.TONE_PROP_BEEP2, 120)
+            mainHandler.postDelayed({ runCatching { tg.release() } }, 220L)
+        }
+    }
+
     fun startListening(language: AssistantLanguage, wakeMode: Boolean) {
         currentLanguage = language
         currentWakeMode = wakeMode
@@ -324,6 +336,8 @@ class GoldyVoiceController(
                 callbacks.onListeningError("Speech recognition service not available on this device.", false)
                 return@post
             }
+            // Release floating overlay mic/TTS so Android never returns ERROR_RECOGNIZER_BUSY
+            runCatching { onBeforeAppVoice?.invoke() }
             stopListeningInternal()
             try {
                 val sessionWakeMode = wakeMode
@@ -349,10 +363,20 @@ class GoldyVoiceController(
 
                     override fun onError(error: Int) {
                         isListening = false
+                        if (error == SpeechRecognizer.ERROR_NETWORK || error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT) {
+                            consecutiveWakeNetworkErrors += 1
+                            if (sessionWakeMode && consecutiveWakeNetworkErrors >= 2) {
+                                preferOfflineNextWake = true
+                            }
+                        } else if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                            consecutiveWakeNetworkErrors = 0
+                        }
                         val message = when (error) {
                             SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
                             SpeechRecognizer.ERROR_NO_MATCH -> "No speech heard."
                             SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out."
+                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Mic busy — retrying…"
+                            SpeechRecognizer.ERROR_CLIENT -> "Voice client reset — retrying…"
                             SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission needed."
                             SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
                                 "Offline speech pack unavailable. Try typing or install offline voice pack."
@@ -366,6 +390,7 @@ class GoldyVoiceController(
 
                     override fun onResults(results: Bundle?) {
                         isListening = false
+                        consecutiveWakeNetworkErrors = 0
                         val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         val text = matches?.firstOrNull().orEmpty().trim()
                         if (text.isNotEmpty()) {
@@ -391,14 +416,14 @@ class GoldyVoiceController(
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language.speechLocaleTag)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, sessionWakeMode && preferOfflineNextWake)
                     putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (sessionWakeMode) 900L else 1400L)
                     putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, if (sessionWakeMode) 750L else 1100L)
                 }
                 recognizer.startListening(intent)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start SpeechRecognizer", e)
-                callbacks.onListeningError("Could not start microphone: ${e.localizedMessage}", false)
+                callbacks.onListeningError("Could not start microphone: ${e.localizedMessage}", currentWakeMode)
             }
         }
     }

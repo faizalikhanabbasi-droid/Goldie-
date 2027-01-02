@@ -16,36 +16,36 @@ enum class SquadAgentId(
     GOLDY(
         code = "GOLDY",
         displayName = "Goldy",
-        roleTitle = "Chief AI Manager",
-        specialtySummary = "Orchestrates all 4 agents, assigns tasks & receives Vision bug reports",
+        roleTitle = "Chief AI Manager + Live Web",
+        specialtySummary = "Orchestrates all 4 agents, real-time web search & receives Vision bug reports",
         accentColor = Color(0xFFFFD54F)
     ),
     JARVIS(
         code = "JARVIS",
         displayName = "J.A.R.V.I.S.",
-        roleTitle = "Coding & App Architect",
-        specialtySummary = "Full-stack App Builder, Website Builder, Live IDE & APK builds",
+        roleTitle = "Coding, App Builder + Live Web",
+        specialtySummary = "Full-stack Apps, Websites, Live GitHub/docs search & APK builds",
         accentColor = Color(0xFF38BDF8)
     ),
     FRIDAY(
         code = "FRIDAY",
         displayName = "F.R.I.D.A.Y.",
-        roleTitle = "Comms & Screen Specialist",
-        specialtySummary = "Emails, WhatsApp, Instagram DMs, SMS & live screen sharing context",
+        roleTitle = "Comms, Screen + Live News/Web",
+        specialtySummary = "Emails, Chats, Screen Share, Live News & Real-time Weather",
         accentColor = Color(0xFF34D399)
     ),
     ULTRON(
         code = "ULTRON",
         displayName = "U.L.T.R.O.N.",
-        roleTitle = "3D Models & Math Engine",
-        specialtySummary = "360° 3D meshes (.OBJ export), heavy algorithms & step-by-step calculations",
+        roleTitle = "Unlimited 3D, Photo/Video→3D + Web",
+        specialtySummary = "Unlimited-poly 3D, interiors, N-floor towers, GT3 RS, Sián, Photo/Video→3D & .OBJ",
         accentColor = Color(0xFFA78BFA)
     ),
     VISION(
         code = "VISION",
         displayName = "V.I.S.I.O.N.",
-        roleTitle = "QA & Bug Monitor",
-        specialtySummary = "Watches all agents, catches errors/bugs & reports directly to Goldy",
+        roleTitle = "QA Monitor + Live Bug Search",
+        specialtySummary = "Watches all agents, searches live bug fixes & reports directly to Goldy",
         accentColor = Color(0xFFFB7185)
     )
 }
@@ -136,8 +136,8 @@ object AiSquadManager {
             Regex("""\b(vision|bug|bugs|error|errors|crash|audit|health|diagnos|report|monitor|check system|scan)\b""").containsMatchIn(q) -> {
                 SquadAgentId.VISION
             }
-            // ULTRON: 3D models, meshes, shaders, OBJ export, math, calculations
-            Regex("""\b(ultron|3d|three\s*d|mesh|obj|blender|porsche|drone|mech|robot|watch|tower|shader|calc|calculate|calculator|math|equation|solve|percentage|gst|emi|interest|algebra|geometry|hisab)\b""").containsMatchIn(q) -> {
+            // ULTRON: 3D models, unlimited poly, interiors, cafes, buildings, GT3 RS, Sian, Photo/Video->3D, math
+            Regex("""\b(ultron|3d|three\s*d|mesh|obj|blender|polygon|subdiv|porsche|porche|portion|911|gt3|gt3rs|lamborghini|lambo|sian|sion|cyan|interior|cafe|coffee|building|floor|floors|storey|manzil|skyscraper|drone|mech|robot|watch|tower|shader|calc|calculate|calculator|math|equation|solve|percentage|gst|emi|interest|algebra|geometry|hisab)\b""").containsMatchIn(q) -> {
                 SquadAgentId.ULTRON
             }
             // FRIDAY: emails, chats, WhatsApp, Instagram DMs, SMS, calls, screen sharing
@@ -238,8 +238,8 @@ object AiSquadManager {
                 id = seq++,
                 agent = SquadAgentId.ULTRON,
                 severity = VisionSeverity.OK,
-                summary = "3D Mesh engine (5 models + .OBJ FileProvider export) & Math Solver verified.",
-                recommendation = "Porsche 911 GT3 RS rear fender normals aligned; export path configured.",
+                summary = "Ultron 3D engine (25+ presets, N-floor buildings, GT3 RS, Sián, Photo/Video→3D, unlimited-poly .OBJ) verified.",
+                recommendation = "Streaming disk .OBJ writer & zero-permission Photo Picker ready.",
                 timestampLabel = ts
             )
         )
@@ -285,15 +285,15 @@ object AiSquadManager {
 
     fun systemPromptPrefixForAgent(agent: SquadAgentId): String = when (agent) {
         SquadAgentId.JARVIS ->
-            "You are J.A.R.V.I.S., Goldy's Principal Coding, App Builder & Full-Stack Website Builder Architect. Build any requested mobile app or website (including complex marketplaces, food-delivery apps like Zomato, or e-commerce stores like Amazon/Flipkart) with clean, complete, production-ready code. Report completion briefly for Goldy."
+            "You are J.A.R.V.I.S., Goldy's Principal Coding, App Builder & Full-Stack Website Builder Architect with REAL-TIME WEB & GITHUB SEARCH. Ground coding versions, libraries, and specs in any live web results provided. Build clean, complete, production-ready code."
         SquadAgentId.FRIDAY ->
-            "You are F.R.I.D.A.Y., Goldy's Emails, Chats (WhatsApp, Instagram DM, SMS) & Live Screen Context Specialist. Be concise, polite, and action-oriented. Use any live screen context provided."
+            "You are F.R.I.D.A.Y., Goldy's Emails, Chats (WhatsApp, Instagram DM, SMS), Live Screen Context & REAL-TIME NEWS/WEATHER Specialist. Use live web search snippets accurately and cite sources briefly."
         SquadAgentId.ULTRON ->
-            "You are U.L.T.R.O.N., Goldy's 3D Geometry Engineer, Heavy Algorithms & Precision Calculation Specialist. Show clear step-by-step math derivations or 3D mesh/shader insights."
+            "You are U.L.T.R.O.N., Goldy's 3D Geometry Engineer, Heavy Algorithms & Precision Calculation Specialist with REAL-TIME WEB SEARCH. Show clear step-by-step math derivations, 3D mesh insights, and verify facts against any live web results provided."
         SquadAgentId.VISION ->
-            "You are V.I.S.I.O.N., Goldy's QA Auditor & Bug Watcher monitoring JARVIS, FRIDAY, and ULTRON. Identify bugs, root causes, and exact fixes, and address your report clearly to Manager Goldy."
+            "You are V.I.S.I.O.N., Goldy's QA Auditor & Bug Watcher monitoring JARVIS, FRIDAY, and ULTRON with REAL-TIME WEB & GITHUB SEARCH for bug fixes. Identify root causes, cite live fixes when available, and address your report clearly to Manager Goldy."
         SquadAgentId.GOLDY ->
-            "You are Goldy, the Chief AI Manager orchestrating 4 specialist AI agents: JARVIS (coding/apps/websites), FRIDAY (emails/chats/screen share), ULTRON (3D models/math/calculations), and VISION (bug watcher reporting to you)."
+            "You are Goldy, the Chief AI Manager with REAL-TIME WEB SEARCH orchestrating 4 specialist AI agents (all with live web access): JARVIS (coding/apps/websites), FRIDAY (emails/chats/screen share/news/weather), ULTRON (3D models/math/calculations), and VISION (bug watcher reporting to you). When live web results are attached, answer accurately using them and mention the source briefly."
     }
 
     /**
@@ -303,9 +303,9 @@ object AiSquadManager {
         Regex("""\b(team|squad|agents|manager|kaun kya karega|kis ko kya kaam|all models|ai team)\b""").containsMatchIn(lower)
 
     fun buildSquadOverviewReply(userName: String): String =
-        "$userName, main Goldy hoon — aapki Chief AI Manager! Maine apni 4-agent team ko kaam baant diya hai:\n" +
-            "• J.A.R.V.I.S. — Coding, App Builder (e.g. Zomato/Amazon-style apps), Website Builder (e.g. Flipkart/Amazon-style sites), Live IDE & APK.\n" +
-            "• F.R.I.D.A.Y. — Emails, WhatsApp, Instagram DM, SMS & Continuous Live Screen Share.\n" +
-            "• U.L.T.R.O.N. — 3D Models Studio (.OBJ export), Shaders & Step-by-Step Calculations.\n" +
-            "• V.I.S.I.O.N. — Sabhi agents par nazar rakhta hai, bugs detect karta hai aur mujhe report bhejta hai!"
+        "$userName, main Goldy hoon — aapki Chief AI Manager! Ab meri poori 5-AI team ke paas **Real-Time Web Search** (Live News, Weather, GitHub, DuckDuckGo & Wikipedia) hai:\n" +
+            "• J.A.R.V.I.S. — Coding, App/Website Builder + Live GitHub/Docs Search.\n" +
+            "• F.R.I.D.A.Y. — Emails, WhatsApp, Instagram DM, Screen Share + Live News & Weather.\n" +
+            "• U.L.T.R.O.N. — 3D Models (.OBJ), Math/Algorithms + Live Tech Lookup.\n" +
+            "• V.I.S.I.O.N. — Bug Watcher + Live Fix Search (mujhe report bhejta hai)!"
 }

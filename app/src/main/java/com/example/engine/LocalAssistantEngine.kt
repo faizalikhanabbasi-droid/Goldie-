@@ -112,6 +112,18 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
         )
     }
 
+    fun detectWakeTargetAgent(input: String): SquadAgentId? {
+        val lower = input.trim().lowercase()
+        return when {
+            Regex("""(?iu)\b(jarvis|जार्विस)\b""").containsMatchIn(lower) -> SquadAgentId.JARVIS
+            Regex("""(?iu)\b(friday|फ्राइडे)\b""").containsMatchIn(lower) -> SquadAgentId.FRIDAY
+            Regex("""(?iu)\b(ultron|अल्ट्रॉन)\b""").containsMatchIn(lower) -> SquadAgentId.ULTRON
+            Regex("""(?iu)\b(vision|विजन)\b""").containsMatchIn(lower) -> SquadAgentId.VISION
+            Regex("""(?iu)\b(goldy|goldie|goldi|गोल्डी|गोल्डि)\b""").containsMatchIn(lower) -> SquadAgentId.GOLDY
+            else -> null
+        }
+    }
+
     fun stripWakeWord(input: String, customWakeWord: String): Pair<Boolean, String> {
         val trimmedInput = input.trim()
         val lower = trimmedInput.lowercase()
@@ -135,15 +147,43 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             "ok goldy",
             "ok goldie",
             "okay goldy",
+            "hey jarvis",
+            "hi jarvis",
+            "ok jarvis",
+            "okay jarvis",
+            "hey friday",
+            "hi friday",
+            "ok friday",
+            "okay friday",
+            "hey ultron",
+            "hi ultron",
+            "ok ultron",
+            "okay ultron",
+            "hey vision",
+            "hi vision",
+            "ok vision",
+            "okay vision",
             "goldy",
             "goldie",
             "goldi",
             "goalie",
+            "jarvis",
+            "friday",
+            "ultron",
+            "vision",
             "हे गोल्डी",
             "हाय गोल्डी",
             "ओके गोल्डी",
             "गोल्डी",
-            "गोल्डि"
+            "गोल्डि",
+            "हे जार्विस",
+            "जार्विस",
+            "हे फ्राइडे",
+            "फ्राइडे",
+            "हे अल्ट्रॉन",
+            "अल्ट्रॉन",
+            "हे विजन",
+            "विजन"
         ).filter { it.isNotBlank() }.distinct().sortedByDescending { it.length }
 
         for (w in variants) {
@@ -335,25 +375,25 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
 
         val (is3DIntent, modelTarget) = extract3DModelTarget(q)
         if (is3DIntent) {
-            val modelName = when (modelTarget) {
-                "robot" -> "Sci-Fi Battle Mech"
-                "drone" -> "Autonomous FPV Drone"
-                "watch" -> "Titanium Chronograph"
-                "tower" -> "Cyberpunk Hologram Tower"
-                else -> "Porsche 911 GT3 RS"
+            val detected = ThreeDModelPreset.detectFromPrompt(q)
+            val modelLabel = if (detected == ThreeDModelPreset.BUILDING_EXTERIOR) {
+                "${ThreeDModelGenerator.parseFloorCount(q)}-Floor Building"
+            } else {
+                detected.label
             }
+            val fullPrompt = if (modelTarget.isNotBlank()) modelTarget else q
             return LocalCommandOutcome(
                 handled = true,
                 reply = localized(
                     language,
-                    "Opening Professional 3D Studio with $modelName for you, $userName! You can rotate 360°, zoom, adjust lighting, and export to .OBJ for Blender.",
-                    "$userName, 3D Studio खोल रही हूँ $modelName के साथ! आप 360° घुमा सकते हैं और .OBJ एक्सपोर्ट कर सकते हैं।",
-                    "Bilkul $userName! 3D Studio khol rahi hoon with $modelName! 360° rotate karo, wireframe/metallic shaders dekho aur .OBJ file export kar sakte ho!"
+                    "Opening Ultron 3D Studio with $modelLabel! Unlimited-poly subdivision, Photo/Video→3D, and streaming .OBJ export are ready.",
+                    "$userName, Ultron 3D Studio खोल रही हूँ $modelLabel के साथ! इसमें अनलिमिटेड पॉलीगॉन, Photo/Video से 3D और .OBJ एक्सपोर्ट उपलब्ध है।",
+                    "Bilkul $userName! Ultron 3D Studio khol rahi hoon — $modelLabel ready! Unlimited polygon subdiv, Photo/Video→3D aur .OBJ export sab milega!"
                 ),
-                engineBadge = "3D",
-                actionLabel = "3D: $modelName",
-                openSubScreen = "MODEL_3D_STUDIO",
-                autoPrompt = modelTarget
+                engineBadge = "ULTRON 3D",
+                actionLabel = "3D: $modelLabel",
+                openSubScreen = "THREE_D_STUDIO",
+                autoPrompt = fullPrompt
             )
         }
         if (containsAny(lower, "ai automation", "open automation", "automation studio", "automations", "rule engine", "fixed rules", "automation rules")) {
@@ -1791,18 +1831,24 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
 
     private fun extract3DModelTarget(text: String): Pair<Boolean, String> {
         val lower = text.lowercase()
-        val is3d = containsAny(lower, "3d model", "3d models", "3d studio", "3d viewer", "3d car", "3d porsche", "3d robot", "3d drone", "3d watch", "open 3d", "3d animation", "3d mesh", "show 3d", "3d view", "model 3d") ||
-                Regex("""(?iu)\b(3d|three\s*d)\b""").containsMatchIn(lower)
+        val explicit3d = containsAny(
+            lower,
+            "3d model", "3d models", "3d studio", "3d viewer", "3d car", "3d porsche",
+            "3d robot", "3d drone", "3d watch", "open 3d", "3d animation", "3d mesh",
+            "show 3d", "3d view", "model 3d", "image se 3d", "photo se 3d", "video se 3d",
+            "image to 3d", "photo to 3d", "video to 3d", "ultron 3d"
+        ) || Regex("""(?iu)\b(3d|three\s*d)\b""").containsMatchIn(lower)
 
-        if (!is3d) return false to ""
+        val buildVerb = containsAny(lower, "banao", "bana do", "banado", "bana", "create", "make", "generate", "design", "dikhao", "show", "build")
+        val sceneOrCarMatch = containsAny(
+            lower,
+            "porsche 911", "portion 911", "gt3 rs", "gt3rs", "lamborghini sian", "lamborghini sion",
+            "lamborghini cyan", "ghar ka interior", "home interior", "cafe ka interior", "cafe interior",
+            "bahar se building", "building exterior", "floor ki building", "floor building", "storey building",
+            "manzil building", "living room interior", "bedroom interior"
+        ) || (buildVerb && containsAny(lower, "interior", "cafe", "porsche", "gt3", "lamborghini", "lambo", "sian", "sion", "floor", "storey", "manzil", "building"))
 
-        val modelId = when {
-            containsAny(lower, "mech", "robot", "bot", "titan", "cyborg") -> "robot"
-            containsAny(lower, "drone", "quadcopter", "uav", "fpv") -> "drone"
-            containsAny(lower, "watch", "smartwatch", "clock", "chronograph") -> "watch"
-            containsAny(lower, "tower", "building", "skyscraper", "city", "cyberpunk") -> "tower"
-            else -> "porsche"
-        }
-        return true to modelId
+        if (!explicit3d && !sceneOrCarMatch) return false to ""
+        return true to text.trim()
     }
 }

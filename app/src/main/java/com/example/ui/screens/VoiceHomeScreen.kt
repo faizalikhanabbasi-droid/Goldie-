@@ -507,14 +507,18 @@ fun VoiceHomeScreen(
                                 Spacer(Modifier.width(10.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Wake Word: \"${settings.wakeWord}\"",
+                                        text = if (settings.wakeWordEnabled) {
+                                            "Voice Activation: ON (\"${settings.wakeWord}\")"
+                                        } else {
+                                            "Voice Activation: \"${settings.wakeWord}\""
+                                        },
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
-                                        text = "Replies by name: ${settings.userName} • ${settings.language.displayName}",
+                                        text = "Also wakes on: Jarvis • Friday • Ultron • Vision",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (settings.wakeWordEnabled) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Switch(
