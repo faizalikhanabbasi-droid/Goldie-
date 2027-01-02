@@ -33,8 +33,9 @@ class SettingsRepository(context: Context) {
         engineMode = EngineMode.fromCode(prefs.getString(KEY_ENGINE_MODE, EngineMode.HYBRID.code)),
         voiceTone = VoiceTone.fromCode(prefs.getString(KEY_VOICE_TONE, VoiceTone.NORMAL.code)),
         useAiFemaleVoice = prefs.getBoolean(KEY_AI_FEMALE_VOICE, true),
-        wakeWordEnabled = prefs.getBoolean(KEY_WAKE_ENABLED, false),
+        wakeWordEnabled = prefs.getBoolean(KEY_WAKE_ENABLED, true),
         autoSpeakEnabled = prefs.getBoolean(KEY_AUTO_SPEAK, true),
+        subtitlesEnabled = prefs.getBoolean(KEY_SUBTITLES_ENABLED, true),
         speechRate = rate,
         speechPitch = pitch,
         darkTheme = prefs.getBoolean(KEY_DARK_THEME, true),
@@ -68,6 +69,7 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_AI_FEMALE_VOICE, clean.useAiFemaleVoice)
             .putBoolean(KEY_WAKE_ENABLED, clean.wakeWordEnabled)
             .putBoolean(KEY_AUTO_SPEAK, clean.autoSpeakEnabled)
+            .putBoolean(KEY_SUBTITLES_ENABLED, clean.subtitlesEnabled)
             .putFloat(KEY_SPEECH_RATE, clean.speechRate)
             .putFloat(KEY_SPEECH_PITCH, clean.speechPitch)
             .putBoolean(KEY_DARK_THEME, clean.darkTheme)
@@ -94,6 +96,7 @@ class SettingsRepository(context: Context) {
         const val KEY_VOICE_TUNED = "voice_tuned_v153"
         const val KEY_WAKE_ENABLED = "wake_enabled"
         const val KEY_AUTO_SPEAK = "auto_speak"
+        const val KEY_SUBTITLES_ENABLED = "subtitles_enabled"
         const val KEY_SPEECH_RATE = "speech_rate"
         const val KEY_SPEECH_PITCH = "speech_pitch"
         const val KEY_DARK_THEME = "dark_theme"

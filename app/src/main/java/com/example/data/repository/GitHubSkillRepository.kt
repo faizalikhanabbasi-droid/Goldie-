@@ -132,10 +132,21 @@ class GitHubSkillRepository {
                     apiRateLimited = metaResult.rateLimited
                 }
 
+                // Parse optional /tree/<branch>/<subpath> so subdirectory skills work directly!
+                val treeMatch = Regex("""^https?://(?:www\.)?github\.com/([^/]+)/([^/]+)/tree/([^/?#]+)(?:/([^?#]*))?""", RegexOption.IGNORE_CASE)
+                    .find(input)
+                val treeBranch = treeMatch?.groupValues?.getOrNull(3)?.takeIf { it.isNotBlank() }
+                val treeSubPath = treeMatch?.groupValues?.getOrNull(4)?.trim('/').orEmpty()
+
                 // Fallback to raw.githubusercontent.com (bypasses api.github.com 60/hr IP rate limit!)
-                val branchesToTry = listOf(defaultBranch, "main", "master").distinct()
+                val branchesToTry = listOfNotNull(treeBranch, defaultBranch, "main", "master").distinct()
                 val rawCandidates = buildList {
                     for (branch in branchesToTry) {
+                        if (treeSubPath.isNotEmpty()) {
+                            add("https://raw.githubusercontent.com/$ownerRepo/$branch/$treeSubPath/SKILL.md")
+                            add("https://raw.githubusercontent.com/$ownerRepo/$branch/$treeSubPath/skill.json")
+                            add("https://raw.githubusercontent.com/$ownerRepo/$branch/$treeSubPath/README.md")
+                        }
                         add("https://raw.githubusercontent.com/$ownerRepo/$branch/SKILL.md")
                         add("https://raw.githubusercontent.com/$ownerRepo/$branch/skill.json")
                         add("https://raw.githubusercontent.com/$ownerRepo/$branch/README.md")

@@ -271,6 +271,7 @@ class GeminiAiService(private val context: Context) {
             Stay strictly focused on the Active Agent Role below — never confuse or mix personas.
             For normal voice chat, keep replies concise (2-3 spoken sentences, no markdown bullets or emojis).
             If the user asks for code, provide COMPLETE, runnable, bug-free production code (never truncate or write TODO placeholders).
+            If [Fetched Live GitHub Link] or [Fetched Live External Link] content is attached below, Goldy ALREADY opened and downloaded it for Sir — summarize and respond directly using that real fetched data, and NEVER say you cannot open or download external links.
             Active skills:
             $skillsContext
 

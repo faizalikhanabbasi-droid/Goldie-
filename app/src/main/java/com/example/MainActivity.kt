@@ -6,6 +6,7 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -57,9 +58,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.PresentToAll
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -106,6 +126,7 @@ import com.example.ui.theme.PureWhite
 class MainActivity : ComponentActivity() {
     private val assistTriggerTick = mutableIntStateOf(0)
     private val open3dPromptState = mutableStateOf("")
+    private val screenShareTriggerTick = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -119,13 +140,17 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("open_3d_prompt")?.takeIf { it.isNotBlank() }?.let {
             open3dPromptState.value = it
         }
+        if (intent?.getBooleanExtra("request_screen_share", false) == true) {
+            screenShareTriggerTick.intValue += 1
+        }
 
         enableEdgeToEdge()
         setContent {
             GoldyApp(
                 assistTriggerTick = assistTriggerTick.intValue,
                 pending3dPrompt = open3dPromptState.value,
-                onConsumed3dPrompt = { open3dPromptState.value = "" }
+                onConsumed3dPrompt = { open3dPromptState.value = "" },
+                externalScreenShareTick = screenShareTriggerTick.intValue
             )
         }
     }
@@ -138,6 +163,9 @@ class MainActivity : ComponentActivity() {
         }
         intent.getStringExtra("open_3d_prompt")?.takeIf { it.isNotBlank() }?.let {
             open3dPromptState.value = it
+        }
+        if (intent.getBooleanExtra("request_screen_share", false)) {
+            screenShareTriggerTick.intValue += 1
         }
     }
 
@@ -167,6 +195,7 @@ fun GoldyApp(
     assistTriggerTick: Int = 0,
     pending3dPrompt: String = "",
     onConsumed3dPrompt: () -> Unit = {},
+    externalScreenShareTick: Int = 0,
     vm: GoldyViewModel = viewModel()
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -308,6 +337,36 @@ fun GoldyApp(
         }
     }
 
+    val screenShareLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == Activity.RESULT_OK && data != null) {
+            vm.onMediaProjectionGranted(result.resultCode, data)
+        } else {
+            vm.onMediaProjectionCancelled()
+        }
+    }
+
+    val requestProjectionTick by vm.requestMediaProjectionTick.collectAsStateWithLifecycle()
+    var lastHandledProjectionTick by remember { mutableIntStateOf(0) }
+    var lastHandledExternalShareTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(requestProjectionTick, externalScreenShareTick) {
+        val hasNewInternal = requestProjectionTick > lastHandledProjectionTick
+        val hasNewExternal = externalScreenShareTick > lastHandledExternalShareTick
+        if (hasNewInternal) lastHandledProjectionTick = requestProjectionTick
+        if (hasNewExternal) lastHandledExternalShareTick = externalScreenShareTick
+        if ((hasNewInternal || hasNewExternal) && !screenShareState.isSharing) {
+            val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
+            val captureIntent = mgr?.createScreenCaptureIntent()
+            if (captureIntent != null) {
+                screenShareLauncher.launch(captureIntent)
+            } else {
+                vm.startLiveScreenShare()
+            }
+        }
+    }
+
     LaunchedEffect(pending3dPrompt) {
         if (pending3dPrompt.isNotBlank()) {
             vm.openSubScreen(SubScreen.ThreeDStudio(pending3dPrompt))
@@ -360,13 +419,14 @@ fun GoldyApp(
                 .background(MaterialTheme.colorScheme.background)
         ) {
             val useRail = maxWidth >= 600.dp
+            val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
+                contentWindowInsets = WindowInsets.systemBars,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
-                    if (!useRail && subScreen == null) {
+                    if (!useRail && subScreen == null && !imeVisible) {
                         androidx.compose.foundation.layout.Column {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
                             NavigationBar(
@@ -404,6 +464,8 @@ fun GoldyApp(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                        .imePadding()
                 ) {
                     if (useRail && subScreen == null) {
                         NavigationRail(
@@ -666,6 +728,7 @@ fun GoldyApp(
                                 onOpenStyleRemix = { vm.openSubScreen(SubScreen.StyleRemix) },
                                 onOpenThreeDStudio = { vm.openSubScreen(SubScreen.ThreeDStudio()) },
                                 onOpenVideoStudio = { vm.openSubScreen(SubScreen.VideoStudio) },
+                                imeVisible = imeVisible,
                                 onSubmitCommand = vm::submitCommand,
                                 onCycleLanguage = {
                                     val langs = AssistantLanguage.entries
@@ -820,12 +883,64 @@ fun GoldyApp(
                 }
             }
 
-            // Floating compact Gemini pill when overlay is minimized so Live Screen Share stays accessible
-            if (!showAssistantOverlay) {
+            // Top-center Red Live Screen-Share timer pill (matches Android / Google Live red status indicator)
+            if (screenShareState.isSharing) {
+                Surface(
+                    onClick = vm::stopLiveScreenShare,
+                    shape = RoundedCornerShape(50),
+                    color = Color(0xEB14161D),
+                    tonalElevation = 8.dp,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 6.dp)
+                        .border(1.dp, Color(0xFFEF4444), RoundedCornerShape(50))
+                        .testTag("top_red_screen_share_timer")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0xFFDC2626))
+                                .padding(horizontal = 7.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PresentToAll,
+                                contentDescription = "Live screen sharing",
+                                tint = PureWhite,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                        Text(
+                            text = screenShareState.formattedDuration,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = PureWhite
+                        )
+                        Icon(
+                            imageVector = Icons.Default.Stop,
+                            contentDescription = "Stop sharing screen",
+                            tint = Color(0xFFFCA5A5),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+
+            // Compact animated Gemini orb when minimized (tiny 44.dp during Screen Share, normal otherwise)
+            if (!showAssistantOverlay && !imeVisible) {
                 FloatingGeminiPill(
                     isScreenSharing = screenShareState.isSharing,
                     shareDuration = screenShareState.formattedDuration,
                     activeAgent = squadState.activeAgent,
+                    voiceState = voiceState,
+                    rmsLevel = rmsLevel,
                     onClick = vm::openAssistantOverlay,
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -839,6 +954,7 @@ fun GoldyApp(
                 messages.lastOrNull { it.role == "goldy" }
             }
             val overlayAutoVoice by vm.overlayAutoVoice.collectAsStateWithLifecycle()
+            val liveSpeakingCaption by vm.liveSpeakingCaption.collectAsStateWithLifecycle()
             GoldyAssistantOverlay(
                 visible = showAssistantOverlay,
                 settings = settings,
@@ -847,10 +963,12 @@ fun GoldyApp(
                 partialTranscript = partialTranscript,
                 streamingReply = streamingReply,
                 latestGoldyMessage = latestGoldyMessage,
+                liveSpeakingCaption = liveSpeakingCaption,
                 squadState = squadState,
                 screenShareState = screenShareState,
                 overlayAutoVoice = overlayAutoVoice,
                 onToggleOverlayAutoVoice = vm::toggleOverlayAutoVoice,
+                onToggleSubtitles = vm::toggleSubtitles,
                 onToggleScreenShare = vm::toggleLiveScreenShare,
                 onSelectAgent = vm::selectSquadAgent,
                 onRunVisionAudit = { vm.runVisionAudit() },

@@ -131,16 +131,19 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private var bubbleView: View? = null
+    private var bubbleView: GeminiFloatingOrbView? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var pillView: View? = null
     private var pillParams: WindowManager.LayoutParams? = null
+    private var subtitleView: TextView? = null
+    private var subtitleParams: WindowManager.LayoutParams? = null
 
     private var statusTextView: TextView? = null
     private var replyTextView: TextView? = null
     private var micButtonView: TextView? = null
     private var wakeButtonView: TextView? = null
     private var autoVoiceButtonView: TextView? = null
+    private var subtitleToggleView: TextView? = null
     private var screenShareButtonView: TextView? = null
 
     private var speechRecognizer: SpeechRecognizer? = null
@@ -157,6 +160,8 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
     private var activeConsecutiveErrors = 0
     private var isPillExpanded = false
     private var isScreenShareActive = false
+    private var subtitleHideRunnable: Runnable? = null
+    private var subtitleTickerRunnable: Runnable? = null
 
     private val wakeRestartRunnable = Runnable {
         wakeRestartPending = false
@@ -219,6 +224,23 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             }, 600L)
         } else {
             stopSelf()
+        }
+
+        // Observe MediaProjection state so floating orb automatically shrinks during Screen Share
+        serviceScope.launch {
+            var lastActive = GoldyMediaProjectionService.state.value.isActive
+            GoldyMediaProjectionService.state.collect { snap ->
+                if (snap.isActive != lastActive) {
+                    lastActive = snap.isActive
+                    mainHandler.post {
+                        isScreenShareActive = snap.isActive
+                        if (snap.isActive && isPillExpanded) {
+                            hideVoicePill()
+                        }
+                        syncOrbVisualState()
+                    }
+                }
+            }
         }
     }
 
@@ -320,6 +342,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                     VoiceEchoGuard.markSpeakingStarted(replyTextView?.text?.toString().orEmpty())
                     mainHandler.post {
                         statusTextView?.text = "Speaking… (auto-mic after)"
+                        syncOrbVisualState()
                     }
                 }
 
@@ -327,6 +350,9 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                     isSpeaking = false
                     VoiceEchoGuard.markSpeakingEnded()
                     mainHandler.post {
+                        stopSubtitleTicker()
+                        syncOrbVisualState()
+                        scheduleHideSubtitle(1800L)
                         if (isPillExpanded && autoVoiceMode && !userPausedMic) {
                             statusTextView?.text = "Listening again…"
                             scheduleAutoRelisten(1250L)
@@ -455,51 +481,52 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         setStroke(dp(1), Color.parseColor("#73FFFFFF"))
     }
 
+    private fun currentDesiredOrbSizeDp(): Int = when {
+        isPillExpanded || (isListening && !isWakeModeActive) || isSpeaking -> 74
+        isScreenShareActive -> 44
+        else -> 58
+    }
+
+    private fun syncOrbVisualState() {
+        val orb = bubbleView ?: return
+        orb.isScreenSharing = isScreenShareActive
+        orb.orbMode = when {
+            isSpeaking -> GeminiFloatingOrbView.OrbMode.SPEAKING
+            isListening && !isWakeModeActive -> GeminiFloatingOrbView.OrbMode.LISTENING
+            isPillExpanded -> GeminiFloatingOrbView.OrbMode.THINKING
+            else -> GeminiFloatingOrbView.OrbMode.IDLE
+        }
+
+        val params = bubbleParams ?: return
+        val desiredPx = dp(currentDesiredOrbSizeDp())
+        if (params.width != desiredPx || params.height != desiredPx) {
+            val metrics = resources.displayMetrics
+            val margin = dp(12)
+            val oldW = params.width
+            params.width = desiredPx
+            params.height = desiredPx
+            // Keep right-aligned orbs pinned smoothly to the right edge when shrinking/growing
+            if (params.x + oldW / 2 >= metrics.widthPixels / 2) {
+                params.x = (metrics.widthPixels - desiredPx - margin).coerceAtLeast(margin)
+            }
+            val minY = dp(86)
+            val maxY = (metrics.heightPixels - desiredPx - dp(96)).coerceAtLeast(minY)
+            params.y = params.y.coerceIn(minY, maxY)
+            runCatching { windowManager.updateViewLayout(orb, params) }
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun showBubble() {
         if (bubbleView != null) return
         val metrics = resources.displayMetrics
-        val bubbleSize = dp(58)
+        val bubbleSize = dp(currentDesiredOrbSizeDp())
         val margin = dp(12)
 
-        val container = FrameLayout(this)
-        container.background = makeLiquidOrbDrawable(active = false)
-        container.elevation = dp(14).toFloat()
-
-        // Subtle inner liquid glass highlight dot
-        val sheen = View(this).apply {
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#33FFFFFF"))
-            }
+        val orbView = GeminiFloatingOrbView(this).apply {
+            isScreenSharing = isScreenShareActive
+            orbMode = GeminiFloatingOrbView.OrbMode.IDLE
         }
-        container.addView(
-            sheen,
-            FrameLayout.LayoutParams(dp(34), dp(18)).apply {
-                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-                topMargin = dp(4)
-            }
-        )
-
-        val gLabel = TextView(this).apply {
-            text = "G"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 25f)
-            gravity = Gravity.CENTER
-            typeface = try {
-                ResourcesCompat.getFont(this@GoldyFloatingOverlayService, R.font.unifrakturmaguntia)
-                    ?: Typeface.SERIF
-            } catch (_: Throwable) {
-                Typeface.SERIF
-            }
-        }
-        container.addView(
-            gLabel,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
-            )
-        )
 
         val params = WindowManager.LayoutParams(
             bubbleSize,
@@ -510,9 +537,9 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            // Default safely on right side below status bar/battery — never overlaps phone clock
+            // Default safely near bottom-right like Gemini orb, clamped inside safe margins
             x = metrics.widthPixels - bubbleSize - margin
-            y = dp(156)
+            y = (metrics.heightPixels - bubbleSize - dp(120)).coerceAtLeast(dp(156))
         }
 
         var startX = 0
@@ -521,10 +548,11 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         var touchY = 0f
         var moved = false
 
-        container.setOnTouchListener { _, event ->
-            val maxW = resources.displayMetrics.widthPixels - bubbleSize - margin
+        orbView.setOnTouchListener { _, event ->
+            val currentSize = params.width
+            val maxW = resources.displayMetrics.widthPixels - currentSize - margin
             val minY = dp(86)
-            val maxY = resources.displayMetrics.heightPixels - bubbleSize - dp(96)
+            val maxY = resources.displayMetrics.heightPixels - currentSize - dp(96)
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = params.x
@@ -541,7 +569,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                     params.x = (startX + dx).coerceIn(margin, maxW.coerceAtLeast(margin))
                     params.y = (startY + dy).coerceIn(minY, maxY.coerceAtLeast(minY))
                     try {
-                        windowManager.updateViewLayout(container, params)
+                        windowManager.updateViewLayout(orbView, params)
                     } catch (_: Throwable) {}
                     true
                 }
@@ -549,10 +577,10 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                     if (!moved) {
                         toggleVoicePill()
                     } else {
-                        val center = params.x + bubbleSize / 2
+                        val center = params.x + currentSize / 2
                         params.x = if (center < resources.displayMetrics.widthPixels / 2) margin else maxW
                         try {
-                            windowManager.updateViewLayout(container, params)
+                            windowManager.updateViewLayout(orbView, params)
                         } catch (_: Throwable) {}
                     }
                     true
@@ -561,18 +589,18 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             }
         }
 
-        bubbleView = container
+        bubbleView = orbView
         bubbleParams = params
         try {
-            windowManager.addView(container, params)
+            windowManager.addView(orbView, params)
         } catch (_: Throwable) {
             bubbleView = null
             stopSelf()
         }
     }
 
-    private fun updateBubbleGlow(active: Boolean) {
-        bubbleView?.background = makeLiquidOrbDrawable(active = active)
+    private fun updateBubbleGlow(@Suppress("UNUSED_PARAMETER") active: Boolean) {
+        syncOrbVisualState()
     }
 
     private fun toggleVoicePill() {
@@ -714,6 +742,21 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         }
         autoVoiceButtonView = autoBtn
 
+        val ccBtn = makePillButton(
+            label = if (cfg.subtitlesEnabled) "CC ON" else "CC",
+            filled = cfg.subtitlesEnabled
+        ) {
+            val next = !settingsRepo.settings.value.subtitlesEnabled
+            settingsRepo.update { it.copy(subtitlesEnabled = next) }
+            updateSubtitleToggleUi()
+            if (!next) {
+                hideLiveSubtitle()
+            } else {
+                showLiveSubtitle(replyTextView?.text?.toString()?.take(180).orEmpty())
+            }
+        }
+        subtitleToggleView = ccBtn
+
         val openBtn = makePillButton("Chat", filled = false) {
             hideVoicePill()
             val launch = Intent(this, MainActivity::class.java).apply {
@@ -740,20 +783,33 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         }
         micButtonView = micBtn
 
-        actions.addView(screenBtn)
-        actions.addView(spacer(dp(4)))
-        actions.addView(autoBtn)
-        actions.addView(spacer(dp(4)))
-        actions.addView(wakeBtn)
-        actions.addView(spacer(dp(4)))
-        actions.addView(openBtn)
-        actions.addView(spacer(dp(4)))
-        actions.addView(hideBtn)
-        actions.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        val scrollActions = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val scrollInner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        scrollInner.addView(screenBtn)
+        scrollInner.addView(spacer(dp(4)))
+        scrollInner.addView(ccBtn)
+        scrollInner.addView(spacer(dp(4)))
+        scrollInner.addView(autoBtn)
+        scrollInner.addView(spacer(dp(4)))
+        scrollInner.addView(wakeBtn)
+        scrollInner.addView(spacer(dp(4)))
+        scrollInner.addView(openBtn)
+        scrollInner.addView(spacer(dp(4)))
+        scrollInner.addView(hideBtn)
+        scrollActions.addView(scrollInner)
+
+        actions.addView(scrollActions)
+        actions.addView(spacer(dp(6)))
         actions.addView(micBtn)
         root.addView(actions)
 
-        val width = (resources.displayMetrics.widthPixels - dp(24)).coerceAtMost(dp(440))
+        val width = (resources.displayMetrics.widthPixels - dp(24)).coerceAtMost(dp(460))
         val params = WindowManager.LayoutParams(
             width,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -768,40 +824,161 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         pillView = root
         pillParams = params
         isPillExpanded = true
-        updateBubbleGlow(active = true)
+        syncOrbVisualState()
         try {
             windowManager.addView(root, params)
         } catch (_: Throwable) {
             pillView = null
             isPillExpanded = false
-            updateBubbleGlow(active = false)
+            syncOrbVisualState()
         }
     }
 
-    private fun toggleScreenShare() {
-        val svc = GoldyScreenService.instance
-        if (svc == null) {
-            statusTextView?.text = "Enable Goldy Screen Access in Settings"
-            replyTextView?.text = "Screen share / auto-type ke liye Goldy Settings → Replace Google & Screen Access → Enable Screen Access (Accessibility) ON karein."
+    private fun updateSubtitleToggleUi() {
+        val ccOn = settingsRepo.settings.value.subtitlesEnabled
+        subtitleToggleView?.let { btn ->
+            btn.text = if (ccOn) "CC ON" else "CC"
+            btn.setTextColor(if (ccOn) Color.BLACK else Color.WHITE)
+            btn.background = makeButtonDrawable(filled = ccOn)
+        }
+    }
+
+    private fun showLiveSubtitle(text: String) {
+        if (!settingsRepo.settings.value.subtitlesEnabled) {
+            hideLiveSubtitle()
             return
         }
-        isScreenShareActive = !isScreenShareActive
-        screenShareButtonView?.let { btn ->
-            btn.text = if (isScreenShareActive) "Sharing" else "Screen"
-            btn.setTextColor(if (isScreenShareActive) Color.BLACK else Color.WHITE)
-            btn.background = makeButtonDrawable(filled = isScreenShareActive)
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        subtitleHideRunnable?.let { mainHandler.removeCallbacks(it) }
+
+        val existing = subtitleView
+        if (existing != null) {
+            existing.text = clean
+            return
         }
-        if (isScreenShareActive) {
+
+        val tv = TextView(this).apply {
+            this.text = clean
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setLineSpacing(dp(3).toFloat(), 1f)
+            maxLines = 3
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = dp(20).toFloat()
+                setColor(Color.parseColor("#E00C0F17"))
+                setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+            }
+            elevation = dp(16).toFloat()
+        }
+        val width = (resources.displayMetrics.widthPixels - dp(28)).coerceAtMost(dp(440))
+        val params = WindowManager.LayoutParams(
+            width,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayWindowType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = if (isPillExpanded) dp(305) else dp(84)
+        }
+        subtitleView = tv
+        subtitleParams = params
+        runCatching { windowManager.addView(tv, params) }.onFailure {
+            subtitleView = null
+            subtitleParams = null
+        }
+    }
+
+    private fun scheduleHideSubtitle(delayMs: Long) {
+        subtitleHideRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable { hideLiveSubtitle() }
+        subtitleHideRunnable = r
+        mainHandler.postDelayed(r, delayMs)
+    }
+
+    private fun hideLiveSubtitle() {
+        subtitleHideRunnable?.let { mainHandler.removeCallbacks(it) }
+        subtitleHideRunnable = null
+        subtitleView?.let { v ->
+            runCatching { windowManager.removeView(v) }
+        }
+        subtitleView = null
+        subtitleParams = null
+    }
+
+    private fun stopSubtitleTicker() {
+        subtitleTickerRunnable?.let { mainHandler.removeCallbacks(it) }
+        subtitleTickerRunnable = null
+    }
+
+    private fun startOverlaySubtitleTicker(fullText: String) {
+        stopSubtitleTicker()
+        if (!settingsRepo.settings.value.subtitlesEnabled) return
+        val words = fullText.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty()) return
+        if (words.size <= 14) {
+            showLiveSubtitle(fullText)
+            return
+        }
+        val chunkSize = 11
+        var index = 0
+        val ticker = object : Runnable {
+            override fun run() {
+                if (!isRunning || (!isSpeaking && index > 0)) return
+                val end = (index + chunkSize).coerceAtMost(words.size)
+                val slice = words.subList(index, end).joinToString(" ")
+                showLiveSubtitle(slice)
+                index += chunkSize
+                if (index < words.size) {
+                    mainHandler.postDelayed(this, 2400L)
+                }
+            }
+        }
+        subtitleTickerRunnable = ticker
+        mainHandler.post(ticker)
+    }
+
+    private fun toggleScreenShare() {
+        if (GoldyMediaProjectionService.state.value.isActive) {
+            GoldyMediaProjectionService.stop(this)
+            isScreenShareActive = false
+            screenShareButtonView?.let { btn ->
+                btn.text = "Screen"
+                btn.setTextColor(Color.WHITE)
+                btn.background = makeButtonDrawable(filled = false)
+            }
+            statusTextView?.text = "Screen Share Stopped"
+            updateBubbleGlow(active = false)
+            return
+        }
+
+        // Launch Android's native "Share entire screen / Share a single app" consent dialog + red status timer!
+        val launchShare = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra("request_screen_share", true)
+        }
+        startActivity(launchShare)
+
+        val svc = GoldyScreenService.instance
+        if (svc != null) {
+            isScreenShareActive = true
+            screenShareButtonView?.let { btn ->
+                btn.text = "Sharing"
+                btn.setTextColor(Color.BLACK)
+                btn.background = makeButtonDrawable(filled = true)
+            }
             val screenText = svc.readVisibleScreenText(maxChars = 900)
-            statusTextView?.text = "Screen Shared • Reading Live"
-            replyTextView?.text = if (screenText.isNotBlank()) {
-                "Screen pe dikh raha hai:\n$screenText"
-            } else {
-                "Screen shared! Abhi koi visible text nahi mila — kisi app pe jaakar dobara Screen dabao ya bolo 'type ...'."
+            statusTextView?.text = "Opening Share Screen popup…"
+            if (screenText.isNotBlank()) {
+                replyTextView?.text = "Screen share popup khol diya hai (Share entire screen / single app chunein).\n\nScreen preview:\n$screenText"
             }
             updateBubbleGlow(active = true)
         } else {
-            statusTextView?.text = "Screen Share Stopped"
+            statusTextView?.text = "Select 'Share screen' in popup"
+            replyTextView?.text = "System 'Share your screen with Goldy' dialog khul raha hai — Share entire screen ya single app choose karein!"
         }
     }
 
@@ -830,6 +1007,8 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
 
     private fun hideVoicePill() {
         cancelAutoRelisten()
+        stopSubtitleTicker()
+        hideLiveSubtitle()
         userPausedMic = false
         if (!isWakeModeActive) stopListening()
         pillView?.let { v ->
@@ -844,9 +1023,10 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         micButtonView = null
         wakeButtonView = null
         autoVoiceButtonView = null
+        subtitleToggleView = null
         screenShareButtonView = null
         isPillExpanded = false
-        updateBubbleGlow(active = isScreenShareActive)
+        syncOrbVisualState()
         if (shouldRunBackgroundWake() && !isAppInForeground && !isListening) {
             scheduleWakeRestart(600L)
         }
@@ -890,15 +1070,19 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                 setRecognitionListener(object : RecognitionListener {
                     override fun onReadyForSpeech(params: Bundle?) {
                         isListening = true
-                        if (!sessionWakeMode) {
-                            statusTextView?.text = "Listening to ${cfg.userName}…"
-                            micButtonView?.text = "Stop"
-                            updateBubbleGlow(active = true)
+                        mainHandler.post {
+                            syncOrbVisualState()
+                            if (!sessionWakeMode) {
+                                statusTextView?.text = "Listening to ${cfg.userName} Sir…"
+                                micButtonView?.text = "Stop"
+                            }
                         }
                     }
 
                     override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onRmsChanged(rmsdB: Float) {
+                        bubbleView?.setVoiceRms(rmsdB)
+                    }
                     override fun onBufferReceived(buffer: ByteArray?) {}
 
                     override fun onEndOfSpeech() {
@@ -1012,8 +1196,17 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                             ?.firstOrNull()
                         if (!partial.isNullOrBlank()) {
-                            if (!sessionWakeMode) {
+                            if (sessionWakeMode) {
+                                val (hasWakePartial, _) = localEngine.stripWakeWord(partial, cfg.wakeWord)
+                                if (hasWakePartial && !isPillExpanded) {
+                                    // Instant Gemini-style pop-up as soon as "Hey Goldy" is heard!
+                                    bubbleView?.orbMode = GeminiFloatingOrbView.OrbMode.LISTENING
+                                    showVoicePill()
+                                    showLiveSubtitle("“$partial”")
+                                }
+                            } else {
                                 replyTextView?.text = "“$partial”"
+                                showLiveSubtitle("“$partial”")
                             }
                         }
                     }
@@ -1024,7 +1217,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, cfg.language.speechLocaleTag)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, !sessionWakeMode)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, if (sessionWakeMode) 3 else 1)
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, sessionWakeMode && wakeConsecutiveErrors >= 2)
                 // Generous wait/pause times so user isn't cut off mid-sentence
@@ -1235,10 +1428,12 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         replyTextView?.text = reply
         replyTextView?.scrollTo(0, 0)
         val cfg = settingsRepo.settings.value
+        val spokenShort = reply.replace(Regex("[*_`#]"), "").take(320)
+        startOverlaySubtitleTicker(spokenShort)
         if (cfg.autoSpeakEnabled && ttsReady) {
             GoldyVoiceController.releaseActiveVoiceHardware()
             isSpeaking = true
-            val spokenShort = reply.replace(Regex("[*_`#]"), "").take(320)
+            syncOrbVisualState()
             VoiceEchoGuard.markSpeakingStarted(spokenShort)
             cancelAutoRelisten()
             mainHandler.postDelayed({
@@ -1247,12 +1442,16 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                 if (queued == TextToSpeech.ERROR) {
                     isSpeaking = false
                     VoiceEchoGuard.markSpeakingEnded()
+                    syncOrbVisualState()
                     if (isPillExpanded && autoVoiceMode && !userPausedMic) scheduleAutoRelisten(700L)
                 }
             }, 180L)
-        } else if (isPillExpanded && autoVoiceMode && !userPausedMic) {
-            // Even when muted (text-only reply), keep auto-listening after a short pause
-            scheduleAutoRelisten(1100L)
+        } else {
+            scheduleHideSubtitle(3800L)
+            if (isPillExpanded && autoVoiceMode && !userPausedMic) {
+                // Even when muted (text-only reply), keep auto-listening after a short pause
+                scheduleAutoRelisten(1100L)
+            }
         }
     }
 

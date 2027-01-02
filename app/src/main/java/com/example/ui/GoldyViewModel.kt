@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import androidx.lifecycle.AndroidViewModel
@@ -42,9 +43,11 @@ import com.example.engine.AutomationRule
 import com.example.engine.AutomationRunLog
 import com.example.engine.DataPackManager
 import com.example.engine.DataPackStatus
+import com.example.engine.ExternalLinkEngine
 import com.example.engine.FreeImageGenerator
 import com.example.engine.GeminiAiService
 import com.example.engine.GoldyFloatingOverlayService
+import com.example.engine.GoldyMediaProjectionService
 import com.example.engine.GoldyScreenService
 import com.example.engine.GoldyVoiceController
 import com.example.engine.InternetExplorerService
@@ -235,6 +238,8 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _screenShareState = MutableStateFlow(LiveScreenShareState())
     val screenShareState: StateFlow<LiveScreenShareState> = _screenShareState.asStateFlow()
+    private val _requestMediaProjectionTick = MutableStateFlow(0)
+    val requestMediaProjectionTick: StateFlow<Int> = _requestMediaProjectionTick.asStateFlow()
     private var screenShareJob: Job? = null
 
     // Goldy Ultra Pack state
@@ -247,6 +252,9 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     private var awaitingCommandAfterWake = false
     private val _overlayAutoVoice = MutableStateFlow(true)
     val overlayAutoVoice: StateFlow<Boolean> = _overlayAutoVoice.asStateFlow()
+    private val _liveSpeakingCaption = MutableStateFlow("")
+    val liveSpeakingCaption: StateFlow<String> = _liveSpeakingCaption.asStateFlow()
+    private var liveSubtitleJob: Job? = null
     private var userPausedOverlayMic = false
     private var overlayAutoListenPending = false
     private var overlayActiveErrors = 0
@@ -308,6 +316,12 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
         override fun onPartialText(text: String) {
             _partialTranscript.value = text
+            if (_voiceState.value is VoiceListenState.WakeListening) {
+                val (hasWakePartial, _) = localEngine.stripWakeWord(text, settings.value.wakeWord)
+                if (hasWakePartial && !_showAssistantOverlay.value) {
+                    _showAssistantOverlay.value = true
+                }
+            }
         }
 
         override fun onFinalText(text: String, wasWakeMode: Boolean) {
@@ -378,6 +392,8 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 cancelOverlayAutoListen()
                 _voiceState.value = VoiceListenState.Speaking
             } else {
+                liveSubtitleJob?.cancel()
+                _liveSpeakingCaption.value = ""
                 _speakingMessageId.value = null
                 overlayActiveErrors = 0
                 if (awaitingCommandAfterWake) {
@@ -437,6 +453,33 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         )
         GoldyScreenService.onUserInterruptListener = {
             stopPhoneUseAgent("Paused due to system interrupt.")
+        }
+        viewModelScope.launch {
+            GoldyMediaProjectionService.state.collect { proj ->
+                if (proj.isActive) {
+                    val accessibility = GoldyScreenService.instance
+                    val visibleText = accessibility?.let {
+                        runCatching { it.readVisibleScreenText(maxChars = 600) }.getOrNull()
+                    }.orEmpty()
+                    val cur = _screenShareState.value
+                    _screenShareState.value = cur.copy(
+                        isSharing = true,
+                        durationSeconds = proj.durationSeconds,
+                        lastFrameBitmap = proj.latestBitmap ?: cur.lastFrameBitmap,
+                        framesCaptured = proj.framesCaptured,
+                        lastScreenText = visibleText.ifBlank { cur.lastScreenText },
+                        statusNote = "Live Screen Cast • ${proj.formattedDuration}",
+                        captureMode = "MediaProjection Live Cast"
+                    )
+                } else if (_screenShareState.value.captureMode == "MediaProjection Live Cast" &&
+                    _screenShareState.value.isSharing
+                ) {
+                    _screenShareState.value = LiveScreenShareState(
+                        isSharing = false,
+                        statusNote = "Screen share stopped"
+                    )
+                }
+            }
         }
         if (initial.dataPackUri.isNotBlank()) {
             _dataPackStatus.value = DataPackStatus(
@@ -616,10 +659,40 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleLiveScreenShare() {
-        if (_screenShareState.value.isSharing) {
+        if (_screenShareState.value.isSharing || GoldyMediaProjectionService.state.value.isActive) {
             stopLiveScreenShare()
         } else {
+            requestSystemScreenShare()
+        }
+    }
+
+    fun requestSystemScreenShare() {
+        _requestMediaProjectionTick.value += 1
+    }
+
+    fun onMediaProjectionGranted(resultCode: Int, data: Intent) {
+        screenShareJob?.cancel()
+        screenShareJob = null
+        selectSquadAgent(SquadAgentId.FRIDAY)
+        GoldyMediaProjectionService.startWithConsent(context, resultCode, data)
+        // Minimize overlay during screen share so floating orb shrinks to compact corner indicator
+        _showAssistantOverlay.value = false
+        _screenShareState.value = LiveScreenShareState(
+            isSharing = true,
+            durationSeconds = 0,
+            lastFrameBitmap = _screenShareState.value.lastFrameBitmap,
+            statusNote = "Live Screen Cast • 00:00",
+            captureMode = "MediaProjection Live Cast"
+        )
+        showToast("Live Screen Share ON — Red timer bar upar active hai Sir!")
+    }
+
+    fun onMediaProjectionCancelled() {
+        // Fallback smoothly to Accessibility screen share if available
+        if (GoldyScreenService.isConnected) {
             startLiveScreenShare()
+        } else {
+            showToast("Screen share cancelled — tap Share again anytime Sir.")
         }
     }
 
@@ -634,16 +707,16 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
             statusNote = if (GoldyScreenService.isConnected) {
                 "Continuous live stream active (2.5s safe throttle)"
             } else {
-                "Enable Goldy Screen Companion in Settings for cross-app frames"
+                "Tap Share to allow system screen capture"
             },
             captureMode = if (GoldyScreenService.isConnected) {
                 "Continuous Accessibility Stream"
             } else {
-                "Session Ready — Service Off"
+                "Session Ready — Tap Share"
             }
         )
         if (!GoldyScreenService.isConnected) {
-            showToast("Enable 'Goldy Screen Companion' in Settings so live frames stream across apps.")
+            showToast("Allow 'Share screen' popup to cast entire screen or single app live!")
             runVisionAudit()
         } else {
             showToast("Live Screen Share started — stays ON until you tap Stop.")
@@ -653,6 +726,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
             var tick = 0
             var lastCaptureMs = 0L
             while (isActive) {
+                if (GoldyMediaProjectionService.state.value.isActive) break
                 val service = GoldyScreenService.instance
                 val now = System.currentTimeMillis()
                 if (service != null) {
@@ -669,7 +743,6 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                             newBitmap = capture.bitmap
                             noteUpdate = "Streaming live frames smoothly"
                         } else if (capture.errorCode == 3) {
-                            // ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT: safely keep previous frame & continue!
                             noteUpdate = "Holding last frame (OS throttle avoided)"
                         } else if (capture.errorCode == -1) {
                             noteUpdate = "Text/UI live mode (Android < 11)"
@@ -693,11 +766,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     val cur = _screenShareState.value
                     if (!cur.isSharing) break
-                    // Keep session alive even if user hasn't turned on Accessibility yet!
                     _screenShareState.value = cur.copy(
                         durationSeconds = tick,
-                        statusNote = "Waiting for Goldy Screen Companion service in Settings",
-                        captureMode = "Session Active — Enable Accessibility"
+                        statusNote = "Live timer running (${"%02d:%02d".format(tick / 60, tick % 60)})",
+                        captureMode = "Session Active"
                     )
                 }
                 tick += 1
@@ -709,6 +781,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
     fun stopLiveScreenShare() {
         screenShareJob?.cancel()
         screenShareJob = null
+        GoldyMediaProjectionService.stop(context)
         val cur = _screenShareState.value
         _screenShareState.value = LiveScreenShareState(
             isSharing = false,
@@ -749,12 +822,14 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
 
     fun stopVoice() {
         cloudSpeakJob?.cancel()
+        liveSubtitleJob?.cancel()
         cancelOverlayAutoListen()
         awaitingCommandAfterWake = false
         userPausedOverlayMic = true
         voiceController?.stopListening()
         voiceController?.stopSpeaking()
         _partialTranscript.value = ""
+        _liveSpeakingCaption.value = ""
         _rmsLevel.value = 0f
         _voiceState.value = VoiceListenState.Idle
     }
@@ -869,7 +944,11 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         // Active command session (either tapped G button or follow-up after "Hey Goldy"):
-        // ALWAYS process and display the user's question in chat!
+        // Pop up Gemini overlay automatically whenever wake word ("Hey Goldy", Jarvis, etc.) is used!
+        if (hasWake) {
+            if (wakeAgent != null) selectSquadAgent(wakeAgent)
+            _showAssistantOverlay.value = true
+        }
         val cleanedQuery = if (hasWake && remainder.isNotBlank()) remainder else text
         submitCommand(cleanedQuery, spokenTextDisplay = text)
     }
@@ -957,6 +1036,129 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
             }
             val lowerCmd = effectiveQuery.lowercase()
 
+            // Direct real-time external link & GitHub repository/skill handler!
+            val detectedUrls = ExternalLinkEngine.extractUrls(effectiveQuery)
+            if (detectedUrls.isNotEmpty() && attachment == null) {
+                val targetUrl = detectedUrls.first()
+                if (ExternalLinkEngine.isBrowserOpenOnlyIntent(effectiveQuery)) {
+                    val opened = ExternalLinkEngine.openInBrowser(context, targetUrl)
+                    val msg = if (opened) {
+                        "Ji ${cfg.userName} Sir, link browser mein khol diya hai: $targetUrl"
+                    } else {
+                        "Sir, yeh link safe browser intent se nahi khul saka: $targetUrl"
+                    }
+                    val savedId = repository.addMessage("goldy", msg, cfg.language.code, routedAgent.code, "Open Link")
+                    if (cfg.autoSpeakEnabled) speakWithTone(msg, messageId = savedId)
+                    else _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+                    return@launch
+                }
+
+                if (!geminiService.isNetworkAvailable()) {
+                    val offMsg = "Ji ${cfg.userName} Sir, link check aur download karne ke liye internet connection chahiye. Online aate hi dobara bhejein — main turant fetch kar doongi!"
+                    val savedId = repository.addMessage("goldy", offMsg, cfg.language.code, routedAgent.code, "Offline")
+                    if (cfg.autoSpeakEnabled) speakWithTone(offMsg, messageId = savedId)
+                    else _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+                    return@launch
+                }
+
+                val isGh = ExternalLinkEngine.isGitHubUrl(targetUrl)
+                val wantsDownloadOrImport = ExternalLinkEngine.isDownloadOrImportIntent(effectiveQuery)
+                val wantsSaveFile = wantsDownloadOrImport &&
+                    Regex("""\b(download|save|zip|file|le\s*lo|kar\s*lo|rakh\s*lo|clone)\b""", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(effectiveQuery)
+                val wantsSkillImport = (isGh && wantsDownloadOrImport) ||
+                    Regex("""\b(import\s+skill|add\s+skill|download\s+skill|skill\s+download|skill\s+import)\b""", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(effectiveQuery)
+
+                val linkAgent = if (isGh) SquadAgentId.JARVIS else routedAgent
+                if (linkAgent != _squadState.value.activeAgent) {
+                    selectSquadAgent(linkAgent)
+                }
+
+                _streamingReply.value = if (isGh) {
+                    "Ji ${cfg.userName} Sir, GitHub link khol kar repo check & download kar raha hoon…"
+                } else {
+                    "Ji ${cfg.userName} Sir, external link check & read kar rahi hoon…"
+                }
+
+                val outcome = ExternalLinkEngine.inspectAndFetch(
+                    context = context,
+                    url = targetUrl,
+                    saveFile = wantsSaveFile,
+                    importAsSkill = wantsSkillImport,
+                    githubRepo = githubRepo
+                )
+
+                var skillSavedName: String? = null
+                outcome.importedSkill?.let { skill ->
+                    repository.addSkill(skill)
+                    skillSavedName = skill.name
+                    showToast("Skill added: ${skill.name}")
+                }
+                if (outcome.downloadedFilePath != null) {
+                    showToast("Downloaded (${outcome.sizeLabel()})")
+                }
+
+                var finalReply = outcome.summaryText
+                if (outcome.success && geminiService.isCloudReady() && cfg.engineMode == EngineMode.HYBRID) {
+                    val aiPrompt = buildString {
+                        append("[Active Agent Role]\n")
+                        append(AiSquadManager.systemPromptPrefixForAgent(linkAgent))
+                        append("\n\n")
+                        append(outcome.fetchedContentForAi)
+                        append("\n\n[User Request from ${cfg.userName} Sir]\n")
+                        append(effectiveQuery)
+                        append("\n\nSummarize what was found and confirm clearly for Sir in Hinglish/user's language.")
+                    }
+                    val aiRes = geminiService.generateAssistantReply(
+                        query = aiPrompt,
+                        userName = cfg.userName,
+                        language = cfg.language,
+                        enabledSkills = enabledSkills,
+                        voiceTone = cfg.voiceTone,
+                        onPartial = { partial -> _streamingReply.value = partial }
+                    )
+                    aiRes.onSuccess { aiText ->
+                        val statusLines = buildList {
+                            if (skillSavedName != null) add("✅ Skill saved in Goldy → Skills: **$skillSavedName**")
+                            if (outcome.downloadedFilePath != null) {
+                                add("✅ Downloaded: **${java.io.File(outcome.downloadedFilePath).name}** (${outcome.sizeLabel()}) → Downloads/GoldyDownloads/")
+                            }
+                        }
+                        finalReply = if (statusLines.isNotEmpty()) {
+                            statusLines.joinToString("\n") + "\n\n" + aiText
+                        } else aiText
+                    }
+                }
+                _streamingReply.value = null
+                recordSquadTask(linkAgent, targetUrl.take(72), if (outcome.success) outcome.badgeLabel else "FAILED")
+                val savedId = repository.addMessage(
+                    role = "goldy",
+                    text = finalReply,
+                    languageCode = cfg.language.code,
+                    engineBadge = linkAgent.code,
+                    connectorAction = outcome.badgeLabel
+                )
+                if (cfg.autoSpeakEnabled) {
+                    val speakText = when {
+                        skillSavedName != null && outcome.downloadedFilePath != null ->
+                            "Ji ${cfg.userName} Sir, GitHub skill $skillSavedName import kar di hai aur ZIP file download kar li hai."
+                        skillSavedName != null ->
+                            "Ji ${cfg.userName} Sir, GitHub skill $skillSavedName download karke Skills mein add kar di hai."
+                        outcome.downloadedFilePath != null ->
+                            "Ji ${cfg.userName} Sir, link check karke file download kar li hai."
+                        outcome.success ->
+                            "Ji ${cfg.userName} Sir, link check kar liya hai. ${outcome.title}."
+                        else ->
+                            "Sir, yeh link abhi fetch nahi ho paya."
+                    }
+                    speakWithTone(speakText, messageId = savedId)
+                } else {
+                    _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
+                }
+                return@launch
+            }
+
             if (attachment == null) {
                 // Direct Goldy Manager commands: continuous live screen share, Vision audit & squad roster
                 if (Regex("""\b(stop|band karo|end|close)\b""").containsMatchIn(lowerCmd) &&
@@ -971,14 +1173,10 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
                 if (Regex("""\b(share screen|screen share|live screen|screen dikhao)\b""").containsMatchIn(lowerCmd)) {
-                    startLiveScreenShare()
+                    requestSystemScreenShare()
                     _showAssistantOverlay.value = true
-                    val msg = if (GoldyScreenService.isConnected) {
-                        "${cfg.userName}, F.R.I.D.A.Y. ne continuous live screen share chalu kar diya hai! Ab yeh 1 second mein band nahi hoga — jab aap Stop daboge tabhi rukega."
-                    } else {
-                        "${cfg.userName}, live screen share session ON hai! Doosri apps ki screen stream karne ke liye Settings mein 'Goldy Screen Companion' enable kar do."
-                    }
-                    val savedId = repository.addMessage("goldy", msg, cfg.language.code, "FRIDAY", "Live Screen ON")
+                    val msg = "Ji ${cfg.userName} Sir, screen share permission popup khol diya hai — 'Share entire screen' ya 'Share a single app' chunein, upar red live timer start ho jayega!"
+                    val savedId = repository.addMessage("goldy", msg, cfg.language.code, "FRIDAY", "Live Screen")
                     recordSquadTask(SquadAgentId.FRIDAY, effectiveQuery, "LIVE")
                     if (cfg.autoSpeakEnabled) speakWithTone(msg, messageId = savedId)
                     else _voiceState.value = if (cfg.wakeWordEnabled) VoiceListenState.WakeListening else VoiceListenState.Idle
@@ -1366,12 +1564,41 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
      * Uses Gemini 3.1 Flash TTS expressive female voice when enabled and online in Hybrid mode;
      * falls back smoothly to the tuned female Google TTS voice when offline or on timeout.
      */
+    private fun startLiveSubtitleStream(text: String) {
+        liveSubtitleJob?.cancel()
+        if (!settings.value.subtitlesEnabled) {
+            _liveSpeakingCaption.value = ""
+            return
+        }
+        val clean = text.replace(Regex("[*_`#]"), "").trim()
+        if (clean.isBlank()) {
+            _liveSpeakingCaption.value = ""
+            return
+        }
+        val words = clean.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.size <= 16) {
+            _liveSpeakingCaption.value = clean
+            return
+        }
+        liveSubtitleJob = viewModelScope.launch {
+            val chunkSize = 13
+            var idx = 0
+            while (idx < words.size && isActive) {
+                val end = (idx + chunkSize).coerceAtMost(words.size)
+                _liveSpeakingCaption.value = words.subList(idx, end).joinToString(" ")
+                idx += chunkSize
+                if (idx < words.size) delay(2400L)
+            }
+        }
+    }
+
     private fun speakWithTone(text: String, messageId: Long? = null) {
         cloudSpeakJob?.cancel()
         voiceController?.stopSpeaking()
         // Lock echo shield immediately even while cloud TTS audio is still being fetched
         VoiceEchoGuard.markSpeakingStarted(text)
         _speakingMessageId.value = messageId
+        startLiveSubtitleStream(text)
         val cfg = settings.value
         val useCloudVoice = cfg.useAiFemaleVoice &&
             cfg.engineMode == EngineMode.HYBRID &&
@@ -1872,6 +2099,20 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         settingsRepo.update { it.copy(autoSpeakEnabled = enabled) }
     }
 
+    fun toggleSubtitles() {
+        val next = !settings.value.subtitlesEnabled
+        updateSubtitlesEnabled(next)
+        _toastMessage.value = if (next) "Live Subtitles (CC) ON" else "Live Subtitles OFF"
+    }
+
+    fun updateSubtitlesEnabled(enabled: Boolean) {
+        settingsRepo.update { it.copy(subtitlesEnabled = enabled) }
+        if (!enabled) {
+            liveSubtitleJob?.cancel()
+            _liveSpeakingCaption.value = ""
+        }
+    }
+
     fun updateSpeechRate(rate: Float) {
         settingsRepo.update { it.copy(speechRate = rate) }
         val cfg = settings.value
@@ -1969,10 +2210,17 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
             openOverlayPermission()
             return
         }
-        settingsRepo.update { it.copy(floatingOverlayEnabled = enabled) }
+        val autoWake = enabled && hasMicPermissionInternal()
+        settingsRepo.update {
+            it.copy(
+                floatingOverlayEnabled = enabled,
+                wakeWordEnabled = if (autoWake) true else it.wakeWordEnabled
+            )
+        }
         if (enabled) {
             GoldyFloatingOverlayService.start(context)
-            _toastMessage.value = "Liquid Glass Floating Orb enabled!"
+            GoldyFloatingOverlayService.notifyWakeSettingChanged(context)
+            _toastMessage.value = "Gemini Floating Orb enabled — say \"${settings.value.wakeWord}\" anytime!"
         } else {
             GoldyFloatingOverlayService.stop(context)
             _toastMessage.value = "Floating Orb turned off."
