@@ -147,65 +147,15 @@ object AgentOrchestrator {
     private fun jarvisBuildApp(context: Context, task: AgentTask): AgentResult {
         return try {
             val prompt = task.prompt
-            val cloudKey = com.example.engine.GeminiApiKeyService(context).apiKey()
-            var project: com.example.engine.FullStackProjectGenerator.GeneratedProject? = null
-            val zipFile: java.io.File
-            val codeData: String
-
-            if (cloudKey.isNotBlank()) {
-                // Cloud AI: Gemini writes the full app code
-                val systemPrompt = """You are Jarvis, an expert full-stack developer. Build a complete web app for: "$prompt".
-Return ONLY a JSON object with keys: name, summary, files (array of {path, content}), domain.
-Files must include index.html, styles.css, app.js, data.json, README.md.
-Make it beautiful, responsive, with working JavaScript. No markdown fences, just raw JSON."""
-                val aiResult = com.example.engine.GeminiAiService.generateText(
-                    systemInstruction = systemPrompt,
-                    prompt = prompt,
-                    primaryModel = "gemini-2.0-flash",
-                    fallbackModel = "gemini-1.5-flash",
-                    maxOutputTokens = 3000,
-                    timeoutMs = 25_000L
-                )
-                if (aiResult.isSuccess) {
-                    val aiText = aiResult.getOrThrow()
-                    try {
-                        val json = org.json.JSONObject(aiText)
-                        val name = json.optString("name", "GoldyApp")
-                        val summary = json.optString("summary", "AI-generated app")
-                        val domain = json.optString("domain", "web")
-                        val filesArray = json.optJSONArray("files")
-                        val files = mutableListOf<com.example.engine.ProjectFile>()
-                        if (filesArray != null) {
-                            for (i in 0 until filesArray.length()) {
-                                val f = filesArray.getJSONObject(i)
-                                files.add(com.example.engine.ProjectFile(
-                                    path = f.optString("path", "file$i.txt"),
-                                    content = f.optString("content", "")
-                                ))
-                            }
-                        }
-                        project = com.example.engine.FullStackProjectGenerator.GeneratedProject(
-                            name = name, summary = summary, files = files, domain = domain
-                        )
-                    } catch (e: Exception) {
-                        project = FullStackProjectGenerator.generate(prompt, "User")
-                    }
-                } else {
-                    project = FullStackProjectGenerator.generate(prompt, "User")
-                }
-            } else {
-                project = FullStackProjectGenerator.generate(prompt, "User")
-            }
-
-            val finalProject = project ?: FullStackProjectGenerator.generate(prompt, "User")
-            zipFile = FullStackProjectGenerator.writeProjectZip(context, finalProject)
-            codeData = finalProject.files.joinToString("\n---\n") { f -> "${f.path}:\n${f.content}" }
+            val project = FullStackProjectGenerator.generate(prompt, "User")
+            val zipFile = FullStackProjectGenerator.writeProjectZip(context, project)
+            val codeData = project.files.joinToString("\n---\n") { f -> "${f.path}:\n${f.content}" }
 
             AgentResult(
                 agent = "Jarvis",
                 type = "BUILD_APP",
                 success = true,
-                message = "App/website code ready (${finalProject.files.size} files) ${if (cloudKey.isNotBlank()) "via Cloud AI" else "offline"}.",
+                message = "App/website code ready (${project.files.size} files).",
                 file = zipFile,
                 data = codeData,
                 detail = zipFile.absolutePath

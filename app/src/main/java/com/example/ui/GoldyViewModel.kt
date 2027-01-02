@@ -2204,17 +2204,15 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
         }
         _cloudAIEnabled.value = true
         return try {
-            val result = geminiService.generateText(
-                systemInstruction = systemPrompt,
-                prompt = prompt,
-                primaryModel = "gemini-2.0-flash",
-                fallbackModel = "gemini-1.5-flash",
-                maxOutputTokens = 1024,
+            val result = geminiService.generateAssistantReply(
+                query = prompt,
+                userName = settings.value.userName,
+                language = settings.value.language,
+                enabledSkills = repository.getEnabledSkills(),
                 onPartial = { partial: String ->
                     _cloudAIReply.value = partial
                     onPartial(partial)
-                },
-                timeoutMs = 20_000L
+                }
             )
             _cloudAIReply.value = null
             result
