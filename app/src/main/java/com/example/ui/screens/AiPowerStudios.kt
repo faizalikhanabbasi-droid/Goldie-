@@ -55,9 +55,9 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -539,28 +539,26 @@ fun DeepResearchStudioScreen(
 // ============================================================================
 @Composable
 fun ImageCreatorStudioScreen(
+    initialPrompt: String = "",
     state: AsyncResultState<ImageCreationResult>,
     onGenerateImage: (prompt: String) -> Unit,
     onResetState: () -> Unit,
     onBack: () -> Unit,
     onShowToast: (String) -> Unit,
-    initialPrompt: String = "",
-    onAutoPromptConsumed: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
-    var prompt by remember { mutableStateOf(initialPrompt) }
+    var prompt by remember(initialPrompt) { mutableStateOf(initialPrompt) }
 
-    // Voice/chat image command hands over a prompt -> prefill + auto-generate once.
     LaunchedEffect(initialPrompt) {
-        if (initialPrompt.isNotBlank()) {
-            prompt = initialPrompt
+        if (initialPrompt.isNotBlank() && state is AsyncResultState.Idle) {
             onGenerateImage(initialPrompt)
-            onAutoPromptConsumed()
         }
     }
+
     val promptPresets = listOf(
+        "Porsche 911 GT3 RS supercar racing at night",
         "Gothic gold lion logo on pure black background",
         "Cyberpunk supercar racing on neon rain highway",
         "Modern minimalist aesthetic cafe with barista and gold steam",

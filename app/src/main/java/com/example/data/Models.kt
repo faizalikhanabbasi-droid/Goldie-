@@ -58,7 +58,8 @@ sealed interface SubScreen {
     data object CodingAssistant : SubScreen
     data object CalculatorStudio : SubScreen
     data object DeepResearchStudio : SubScreen
-    data object ImageCreatorStudio : SubScreen
+    data class ImageCreatorStudio(val initialPrompt: String = "") : SubScreen
+    data class Model3DStudio(val initialModelId: String = "porsche") : SubScreen
     data object AutomationStudio : SubScreen
     data object AdaptiveAgentStudio : SubScreen
     data object PhoneUseAgent : SubScreen

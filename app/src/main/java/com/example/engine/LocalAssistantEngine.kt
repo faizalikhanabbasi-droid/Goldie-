@@ -176,53 +176,6 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
         val lower = q.lowercase()
         fun isConnOn(id: ConnectorId) = enabledConnectors[id.key] ?: true
 
-        // 0a. Universal installed-app launcher — beats keyword rules so "open <any app>" always works
-        val launchPrefix = Regex("(?iu)^(?:please\\s+)?(?:open|launch)\\s+(.+?)(?:\\s+please)?$")
-            .find(q.trim())
-        val kholoMatch = Regex("(?iu)^(.+?)\\s+kholo$").find(q.trim())
-        val directAppName = launchPrefix?.groupValues?.get(1)?.trim()
-            ?: kholoMatch?.groupValues?.get(1)?.trim()
-        if (!directAppName.isNullOrBlank() && isConnOn(ConnectorId.APP_LAUNCHER)) {
-            val directApp = connectors.findLaunchableApp(directAppName)
-            if (directApp != null) {
-                val res = connectors.launchAppPackage(directApp.packageName, directApp.label)
-                if (res.success) {
-                    return LocalCommandOutcome(true, "$userName, ${res.message}", "CONNECTOR", res.actionLabel)
-                }
-            }
-        }
-
-        // 0. Smart 3D Model Studio routing (Hinglish / Hindi / English)
-        if (containsAny(
-                lower,
-                "3d model", "3d studio", "3d bana", "3d design", "3d mesh", "3d object",
-                "three.js", "threejs", "webgl", "blender model", "3d car", "3d robot",
-                "3d house", "3d planet", "3d sword", "3d rocket", "3d heart", "3d cube",
-                "3d pyramid", "3d sphere", "3d crystal", "3d diamond", "3d torus",
-                "mair ko 3d", "mujhe 3d", "3d मॉडल", "3डी मॉडल"
-            ) || Regex("(?iu)\\b3\\s*d\\b").containsMatchIn(lower)
-        ) {
-            val cleanedPrompt = q
-                .replace(Regex("(?iu)\\b(mair ko|mujhe|mere ko|please|plz|zara|bana naa hai|banana hai|banao|bana do|make me|create|build|generate|show me|open|kholo|ka|ki|ek|a|an|3d model|3d studio|3d)\\b"), " ")
-                .replace(Regex("\\s+"), " ")
-                .trim(' ', ',', '.', '!', '?')
-            val preset = ThreeDModelPreset.detectFromPrompt(q)
-            val displayPrompt = if (cleanedPrompt.length >= 2) cleanedPrompt else preset.label
-            return LocalCommandOutcome(
-                handled = true,
-                reply = localized(
-                    language,
-                    "Opening Goldy 3D Studio, $userName! Generated an interactive ${preset.label} 3D model you can rotate, zoom, recolor, and export as .OBJ — 100% offline!",
-                    "जी $userName! Goldy 3D Studio खोल रही हूँ — आपके लिए इंटरैक्टिव ${preset.label} 3D मॉडल तैयार है। घुमाएं, ज़ूम करें, कलर बदलें और .OBJ एक्सपोर्ट करें (100% ऑफलाइन)!",
-                    "Abhi Goldy 3D Studio khol rahi hoon $userName! Tumhare liye interactive ${preset.label} 3D model ready hai — drag karke rotate karo, zoom/color/wireframe change karo aur .OBJ Blender ke liye export bhi karo (100% offline)!"
-                ),
-                engineBadge = "SKILL",
-                actionLabel = "3D Studio • ${preset.label}",
-                openSubScreen = "THREE_D_STUDIO",
-                autoPrompt = displayPrompt
-            )
-        }
-
         // 1. Direct App Maker / Website Maker / GitHub skills navigation (auto-generates when an idea is given)
         if (containsAny(lower, "app maker", "build app", "make app", "create app", "generate app", "build an app", "make an app", "create an app", "app banao", "ऐप बनाओ")) {
             val extractedIdea = q
@@ -352,30 +305,55 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
                 openSubScreen = "DEEP_RESEARCH_STUDIO"
             )
         }
-        val imageSubject = matchImagePrompt(q)
-        if (imageSubject != null) {
-            val subjectLine = imageSubject.takeIf { it.isNotBlank() }
+        val (isImageIntent, extractedPrompt) = extractImageCreationPrompt(q)
+        if (isImageIntent) {
+            val hasSubject = !extractedPrompt.isNullOrBlank()
+            val reply = if (hasSubject) {
+                localized(
+                    language,
+                    "Creating an AI image of \"$extractedPrompt\" for you, $userName!",
+                    "मैं आपके लिए \"$extractedPrompt\" की तस्वीर बना रही हूँ, $userName!",
+                    "Bilkul $userName! \"$extractedPrompt\" ki AI photo generate kar rahi hoon!"
+                )
+            } else {
+                localized(
+                    language,
+                    "Opening AI Image Creator Studio for you, $userName! Type any imagination or prompt and I'll generate the image.",
+                    "ज़रूर $userName! मैं AI Image Creator खोल रही हूँ — कोई भी प्रॉम्प्ट बोलिए या लिखिए, मैं तस्वीर बना दूँगी।",
+                    "Bilkul $userName! AI Image Creator Studio khol rahi hoon — jo bhi prompt doge, uski HD photo generate ho jayegi!"
+                )
+            }
+            return LocalCommandOutcome(
+                handled = true,
+                reply = reply,
+                engineBadge = "IMAGE",
+                actionLabel = if (hasSubject) "AI Image: $extractedPrompt" else "Image Creator",
+                openSubScreen = "IMAGE_CREATOR_STUDIO",
+                autoPrompt = extractedPrompt
+            )
+        }
+
+        val (is3DIntent, modelTarget) = extract3DModelTarget(q)
+        if (is3DIntent) {
+            val modelName = when (modelTarget) {
+                "robot" -> "Sci-Fi Battle Mech"
+                "drone" -> "Autonomous FPV Drone"
+                "watch" -> "Titanium Chronograph"
+                "tower" -> "Cyberpunk Hologram Tower"
+                else -> "Porsche 911 GT3 RS"
+            }
             return LocalCommandOutcome(
                 handled = true,
                 reply = localized(
                     language,
-                    if (subjectLine != null)
-                        "On it, $userName! Opening AI Image Studio and generating: \"$subjectLine\"."
-                    else
-                        "Opening AI Image Creator Studio for you, $userName! Type any imagination or prompt and I'll generate the image.",
-                    if (subjectLine != null)
-                        "जी $userName! AI Image Studio खोल रही हूँ और \"$subjectLine\" की तस्वीर बना रही हूँ।"
-                    else
-                        "ज़रूर $userName! मैं AI Image Creator खोल रही हूँ — कोई भी प्रॉम्प्ट बोलिए या लिखिए, मैं तस्वीर बना दूँगी।",
-                    if (subjectLine != null)
-                        "Bilkul $userName! Image Studio khol kar \"$subjectLine\" generate kar rahi hoon."
-                    else
-                        "Bilkul $userName! AI Image Creator Studio khol rahi hoon — jo bhi prompt doge, uski HD photo generate ho jayegi!"
+                    "Opening Professional 3D Studio with $modelName for you, $userName! You can rotate 360°, zoom, adjust lighting, and export to .OBJ for Blender.",
+                    "$userName, 3D Studio खोल रही हूँ $modelName के साथ! आप 360° घुमा सकते हैं और .OBJ एक्सपोर्ट कर सकते हैं।",
+                    "Bilkul $userName! 3D Studio khol rahi hoon with $modelName! 360° rotate karo, wireframe/metallic shaders dekho aur .OBJ file export kar sakte ho!"
                 ),
-                engineBadge = "SKILL",
-                actionLabel = "Image Creator" + (subjectLine?.let { " • $it" } ?: ""),
-                openSubScreen = "IMAGE_CREATOR_STUDIO",
-                autoPrompt = subjectLine
+                engineBadge = "3D",
+                actionLabel = "3D: $modelName",
+                openSubScreen = "MODEL_3D_STUDIO",
+                autoPrompt = modelTarget
             )
         }
         if (containsAny(lower, "ai automation", "open automation", "automation studio", "automations", "rule engine", "fixed rules", "automation rules")) {
@@ -557,11 +535,11 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             )
         }
         if (containsAny(lower, "scroll down", "neeche scroll", "नीचे स्क्रॉल")) {
-            val ok = GoldyScreenService.instance?.performScroll(scrollDown = true, times = 3) == true
+            val ok = GoldyScreenService.instance?.performScroll(scrollDown = true) == true
             return screenActionOutcome(ok, userName, language, "Scrolling down!", "नीचे स्क्रॉल कर रही हूँ!", "Neeche scroll kar rahi hoon!", "Scroll Down")
         }
         if (containsAny(lower, "scroll up", "upar scroll", "ऊपर स्क्रॉल")) {
-            val ok = GoldyScreenService.instance?.performScroll(scrollDown = false, times = 3) == true
+            val ok = GoldyScreenService.instance?.performScroll(scrollDown = false) == true
             return screenActionOutcome(ok, userName, language, "Scrolling up!", "ऊपर स्क्रॉल कर रही हूँ!", "Upar scroll kar rahi hoon!", "Scroll Up")
         }
         if (containsAny(lower, "go back", "press back", "peeche jao", "वापस जाओ")) {
@@ -617,17 +595,23 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             )
         }
 
-        // 2. Flashlight / Torch
-        if (containsAny(lower, "flashlight on", "torch on", "light on", "torch jalao", "flashlight jalao", "टॉर्च ऑन", "लाइट जलाओ")) {
+        // 2. Flashlight / Torch (Smart Connect: ON, OFF, or Toggle)
+        val isTorchWord = Regex("""(?iu)\b(torch|flashlight|flash\s*light)\b""").containsMatchIn(lower) || containsAny(lower, "टॉर्च", "लाइट जलाओ", "लाइट बंद")
+        if (isTorchWord) {
             if (!isConnOn(ConnectorId.FLASHLIGHT)) return disabledMsg(userName, "Flashlight", language)
-            val res = connectors.setFlashlight(true)
-            val base = localized(language, "${res.message}", "टॉर्च चालू कर दी है।", "torch ON kar di hai!")
-            return LocalCommandOutcome(true, styleActionReply(voiceTone, language, userName, base), "CONNECTOR", res.actionLabel)
-        }
-        if (containsAny(lower, "flashlight off", "torch off", "light off", "torch band", "flashlight band", "टॉर्च बंद", "लाइट बंद")) {
-            if (!isConnOn(ConnectorId.FLASHLIGHT)) return disabledMsg(userName, "Flashlight", language)
-            val res = connectors.setFlashlight(false)
-            val base = localized(language, "${res.message}", "टॉर्च बंद कर दी है।", "torch OFF kar di hai.")
+            val turnOff = containsAny(lower, "off", "band", "bujhao", "stop", "close", "बंद", "बुझाओ")
+            val turnOn = containsAny(lower, "on", "jalao", "chalu", "start", "open", "चालू", "जलाओ")
+            val targetState = when {
+                turnOff -> false
+                turnOn -> true
+                else -> !connectors.isTorchOn() // toggle if just "torch" or "flashlight"
+            }
+            val res = connectors.setFlashlight(targetState)
+            val base = if (targetState) {
+                localized(language, "Flashlight turned ON!", "टॉर्च चालू कर दी है।", "Torch ON kar di hai!")
+            } else {
+                localized(language, "Flashlight turned OFF.", "टॉर्च बंद कर दी है।", "Torch OFF kar di hai.")
+            }
             return LocalCommandOutcome(true, styleActionReply(voiceTone, language, userName, base), "CONNECTOR", res.actionLabel)
         }
 
@@ -1202,9 +1186,7 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
         voiceTone: VoiceTone = VoiceTone.NORMAL
     ): String {
         val q = query.trim()
-        val lower = q.lowercase()
-
-        // 1. Basic math calculator support
+        // Basic math calculator support
         val mathMatch = Regex("^\\s*(\\d+(?:\\.\\d+)?)\\s*([+\\-*/x×÷])\\s*(\\d+(?:\\.\\d+)?)\\s*$").find(q)
         if (mathMatch != null) {
             val a = mathMatch.groupValues[1].toDoubleOrNull()
@@ -1226,122 +1208,21 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             }
         }
 
-        // 2. Smart percentage calculator (e.g., "18% of 500", "20 percent off 1500")
-        val pctMatch = Regex("(\\d+(?:\\.\\d+)?)\\s*(?:%|percent|pct)\\s*(of|off|ka)\\s*(\\d+(?:\\.\\d+)?)").find(lower)
-        if (pctMatch != null) {
-            val pct = pctMatch.groupValues[1].toDoubleOrNull()
-            val mode = pctMatch.groupValues[2]
-            val total = pctMatch.groupValues[3].toDoubleOrNull()
-            if (pct != null && total != null) {
-                val part = total * pct / 100.0
-                val resultText = if (mode == "off") {
-                    val finalPrice = total - part
-                    localized(
-                        language,
-                        "${"%.2f".format(pct)}% off $total is ${"%.2f".format(finalPrice)} (you save ${"%.2f".format(part)}).",
-                        "$total पर ${"%.2f".format(pct)}% छूट के बाद ${"%.2f".format(finalPrice)} होगा (बचत ${"%.2f".format(part)})।",
-                        "$total pe ${"%.2f".format(pct)}% off = ${"%.2f".format(finalPrice)} (bachat: ${"%.2f".format(part)})."
-                    )
-                } else {
-                    localized(
-                        language,
-                        "${"%.2f".format(pct)}% of $total is ${"%.2f".format(part)}.",
-                        "$total का ${"%.2f".format(pct)}% = ${"%.2f".format(part)} होता है।",
-                        "$total ka ${"%.2f".format(pct)}% = ${"%.2f".format(part)} hota hai."
-                    )
-                }
-                return styleActionReply(voiceTone, language, userName, resultText)
-            }
-        }
-
-        // 3. Smart offline unit conversions (km/miles, kg/lbs, cm/inch, c/f, m/ft)
-        val unitMatch = Regex("(\\d+(?:\\.\\d+)?)\\s*(km|mi|miles|kg|lb|lbs|cm|in|inch|inches|m|ft|feet|c|f)\\s*(?:to|in|mein)\\s*(km|mi|miles|kg|lb|lbs|cm|in|inch|inches|m|ft|feet|c|f)").find(lower)
-        if (unitMatch != null) {
-            val v = unitMatch.groupValues[1].toDoubleOrNull()
-            val from = unitMatch.groupValues[2]
-            val to = unitMatch.groupValues[3]
-            if (v != null) {
-                val converted: Double? = when {
-                    from == "km" && to in listOf("mi", "miles") -> v * 0.621371
-                    from in listOf("mi", "miles") && to == "km" -> v * 1.60934
-                    from == "kg" && to in listOf("lb", "lbs") -> v * 2.20462
-                    from in listOf("lb", "lbs") && to == "kg" -> v * 0.453592
-                    from == "cm" && to in listOf("in", "inch", "inches") -> v / 2.54
-                    from in listOf("in", "inch", "inches") && to == "cm" -> v * 2.54
-                    from == "m" && to in listOf("ft", "feet") -> v * 3.28084
-                    from in listOf("ft", "feet") && to == "m" -> v / 3.28084
-                    from == "c" && to == "f" -> (v * 9.0 / 5.0) + 32.0
-                    from == "f" && to == "c" -> (v - 32.0) * 5.0 / 9.0
-                    else -> null
-                }
-                if (converted != null) {
-                    return styleActionReply(
-                        voiceTone,
-                        language,
-                        userName,
-                        "$v ${from.uppercase()} = ${"%.2f".format(converted)} ${to.uppercase()}."
-                    )
-                }
-            }
-        }
-
-        // 4. Smart offline topical responses (instead of robotic "cloud AI connect nahi hua")
-        if (containsAny(lower, "3d", "blender", "mesh", "unity", "model")) {
-            return localized(
+        val base = if (isHybrid) {
+            localized(
                 language,
-                "$userName, say \"3D model banao\" or open Skills → 3D Model Studio! You can build, rotate, recolor, and export .OBJ models completely offline (for Blender or Unity).",
-                "$userName, \"3D मॉडल बनाओ\" बोलें या Skills → 3D Model Studio खोलें! आप बिना इंटरनेट 3D मॉडल बना कर, घुमा कर, और .OBJ एक्सपोर्ट कर सकते हैं।",
-                "$userName, \"3D model banao\" bolo ya Skills → 3D Model Studio kholo! Wahan tum car, robot, house, planet, sword ya rocket ka live interactive 3D model bana ke rotate, color change aur .OBJ export (Blender ke liye) kar sakte ho — bilkul offline!"
+                "I'm in Hybrid AI mode and couldn't reach cloud AI right now. Phone actions, WhatsApp, Instagram, Email, Calls, and App Maker still work!",
+                "मैं हाइब्रिड एआई मोड में हूँ और अभी क्लाउड एआई उपलब्ध नहीं है। कॉल, व्हाट्सएप, ईमेल, टॉर्च और ऐप मेकर अभी भी चल रहे हैं!",
+                "abhi cloud AI connect nahi hua, par call, WhatsApp, Insta, Email, torch aur App Maker sab ready hai!"
+            )
+        } else {
+            localized(
+                language,
+                "I'm in Offline Local mode right now. Switch to Hybrid in Settings for live AI chat!",
+                "मैं अभी ऑफलाइन लोकल मोड में हूँ। स्मार्ट एआई चैट के लिए Settings में Hybrid चुनें!",
+                "abhi Offline Local mode active hai. Smart AI chat ke liye Settings mein Hybrid chuno!"
             )
         }
-        if (containsAny(lower, "caption", "bio", "shayari", "status", "quote", "motivation")) {
-            return localized(
-                language,
-                "$userName, here are 3 clean options you can copy:\n• \"Built in silence, loud in results.\"\n• \"Focused on the craft, detached from the noise.\"\n• \"Upgrading every single day — v2.0 loading.\"",
-                "$userName, ये 3 शानदार लाइनें कॉपी कर लो:\n• \"खामोशी से मेहनत, शोर कामयाबी का।\"\n• \"खुद से बेहतर बनना ही असली जीत है।\"\n• \"हर दिन एक नया अपग्रेड।\"",
-                "$userName, ye 3 solid lines use kar sakte ho:\n• \"Khamoshi se kaam, results bolenge.\"\n• \"Self-upgrade mode: ON.\"\n• \"Vision clear hai, execution baaki hai.\""
-            )
-        }
-        if (containsAny(lower, "workout", "gym", "fitness", "exercise", "body", "diet", "weight")) {
-            return localized(
-                language,
-                "$userName, simple 20-min offline home plan:\n• 3×15 Push-ups\n• 3×20 Squats\n• 3×30s Plank\n• 3×25 Jumping Jacks\nStay hydrated and aim for 7–8 hrs sleep!",
-                "$userName, आसान 20 मिनट का होम वर्कआउट:\n• 3×15 पुश-अप्स\n• 3×20 स्क्वाट्स\n• 3×30 सेकंड प्लैंक\n• 3×25 जंपिंग जैक्स\nपानी खूब पिएं और 7–8 घंटे सोएँ!",
-                "$userName, simple 20-min home workout plan:\n• 3×15 Push-ups\n• 3×20 Squats\n• 3×30s Plank\n• 3×25 Jumping Jacks\nPaani zyada piyo aur 7–8 hr sleep rakho. Timer chahiye to bolo!"
-            )
-        }
-        if (containsAny(lower, "study", "exam", "padhai", "focus", "plan", "timetable", "routine")) {
-            return localized(
-                language,
-                "$userName, try the 45-10 focus block:\n1. 45 min deep study (phone on DND)\n2. 10 min break (walk + water)\n3. After 3 rounds, take a 25 min rest\nTell me to set a timer or alarm anytime!",
-                "$userName, 45-10 फोकस तरीका अपनाएँ:\n1. 45 मिनट बिना डिस्टर्बेंस पढ़ाई\n2. 10 मिनट ब्रेक (टहलें और पानी पिएं)\n3. 3 राउंड के बाद 25 मिनट आराम\nचाहें तो अभी अलार्म सेट कर दूँ?",
-                "$userName, 45-10 focus method try karo:\n1. 45 min solid padhai (notifications off)\n2. 10 min break (paani + walk)\n3. 3 rounds ke baad 25 min rest\nBolo to alarm abhi set kar doon!"
-            )
-        }
-        if (containsAny(lower, "code", "coding", "python", "kotlin", "java", "html", "css", "javascript", "js", "bug", "error")) {
-            return localized(
-                language,
-                "$userName, open AI Coding Studio (say \"coding studio\" or tap + → AI Coding Studio) to write, debug, and explain Python, Kotlin, JS, HTML, Java, or C++ offline!",
-                "$userName, \"coding studio\" बोलें या + → AI Coding Studio खोलें — वहाँ आप Python, Kotlin, JS, HTML, Java या C++ कोड ऑफलाइन बना और फिक्स कर सकते हैं!",
-                "$userName, coding help ke liye \"coding studio\" bolo ya + icon → AI Coding Studio kholo! Wahan Python, Kotlin, JS, HTML, Java aur C++ templates, debugging aur live preview offline mil jayega."
-            )
-        }
-        if (containsAny(lower, "idea", "startup", "project", "paisa", "business", "earn", "app idea")) {
-            return localized(
-                language,
-                "$userName, 3 high-impact weekend build ideas:\n1. Local expense & UPI tracker\n2. Habit streak + Pomodoro timer app\n3. Interactive 3D portfolio website\nSay \"App banao\" or \"3D model banao\" to start right now!",
-                "$userName, 3 बेहतरीन प्रोजेक्ट आइडिया:\n1. लोकल खर्च और बजट ट्रैकर ऐप\n2. हैबिट + पोमोडोरो टाइमर\n3. इंटरैक्टिव 3D पोर्टफोलियो वेबसाइट\nशुरू करने के लिए \"App banao\" या \"3D model banao\" बोलें!",
-                "$userName, 3 solid project ideas:\n1. Daily expense & budget tracker app\n2. Focus / Pomodoro + habit streak app\n3. Interactive 3D portfolio website\nJo pasand aaye bolo — \"App banao\" ya \"Website banao\" ya \"3D model banao\"!"
-            )
-        }
-
-        // 5. Smart helpful offline fallback (never sounds broken!)
-        val base = localized(
-            language,
-            "I'm running in fast Offline Smart mode right now. I can handle calls, WhatsApp, Instagram, email, torch, alarms, math (e.g. \"18% of 500\"), unit conversion (e.g. \"5 km to miles\"), App Maker, Website Maker, Coding Studio, and 3D Model Studio!",
-            "मैं अभी तेज़ ऑफलाइन स्मार्ट मोड में हूँ। आप कॉल, व्हाट्सएप, ईमेल, टॉर्च, अलार्म, गणित (\"18% of 500\"), कन्वर्जन (\"5 km to miles\"), ऐप मेकर, वेबसाइट मेकर, कोडिंग और 3D मॉडल स्टूडियो सीधे यूज़ कर सकते हैं!",
-            "main abhi Offline Smart mode mein ready hoon! Tum mujhse ye sab seedha karwa sakte ho:\n• 3D Models (\"3D car banao\")\n• Apps & Websites (\"App banao\" / \"Website banao\")\n• Coding Studio & Live Math (\"18% of 500\", \"5 km to miles\")\n• Call, WhatsApp, Insta, Email, Torch & Alarms!"
-        )
         return styleActionReply(voiceTone, language, userName, base)
     }
 
@@ -1362,8 +1243,9 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
         val className = cleanTitle.replace(Regex("[^A-Za-z0-9]"), "").ifBlank { "GoldyApp" }
             .replaceFirstChar { it.uppercase() }
         if (framework.contains("Web", ignoreCase = true) || framework.contains("Instant", ignoreCase = true)) {
-            return SmartAppTemplates.generate(prompt = cleanTitle, userName = userName)
+            return FullStackProjectGenerator.generate(prompt).standaloneHtml
         }
+
 
         return when (framework) {
             "Flutter" -> """
@@ -1538,83 +1420,7 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
     }
 
     fun generateWebsiteOffline(prompt: String, stylePreset: String, userName: String): String {
-        val safeTitle = prompt.trim().ifBlank { "$userName's Website" }
-            .replace("<", "&lt;").replace(">", "&gt;")
-        val (bg, surface, ink, accent) = when (stylePreset) {
-            "Neon Tech" -> listOf("#070914", "#11162A", "#F4F7FF", "#38BDF8")
-            "Warm Business" -> listOf("#FAF7F2", "#FFFFFF", "#1F1D1A", "#262626")
-            "Portfolio" -> listOf("#050505", "#111111", "#FFFFFF", "#D4D4D4")
-            else -> listOf("#000000", "#0A0A0A", "#FFFFFF", "#FFFFFF")
-        }
-        return """
-            <!DOCTYPE html>
-            <html lang="en">
-            <head>
-              <meta charset="UTF-8" />
-              <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-              <title>$safeTitle</title>
-              <style>
-                * { box-sizing: border-box; margin: 0; padding: 0; }
-                body {
-                  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-                  background: $bg; color: $ink; line-height: 1.6;
-                }
-                header {
-                  display: flex; justify-content: space-between; align-items: center;
-                  padding: 20px 24px; border-bottom: 1px solid rgba(128,128,128,0.2);
-                }
-                .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
-                .logo {
-                  width: 34px; height: 34px; border-radius: 9px; background: #000; color: #fff;
-                  display: grid; place-items: center; font-weight: 800; border: 1px solid rgba(255,255,255,0.2);
-                }
-                .hero { padding: 56px 24px 40px; max-width: 720px; margin: auto; text-align: center; }
-                .badge {
-                  display: inline-block; padding: 6px 14px; border-radius: 999px;
-                  background: rgba(230,195,107,0.14); color: $accent; font-size: 12px; font-weight: 600;
-                  margin-bottom: 18px;
-                }
-                h1 { font-size: clamp(28px, 6vw, 48px); line-height: 1.15; margin-bottom: 16px; }
-                p.lead { opacity: 0.78; font-size: 16px; margin-bottom: 28px; }
-                .btn {
-                  display: inline-block; padding: 14px 28px; border-radius: 12px;
-                  background: $accent; color: #000; font-weight: 700; border: none; cursor: pointer;
-                }
-                .grid {
-                  display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-                  gap: 16px; max-width: 900px; margin: 20px auto 48px; padding: 0 24px;
-                }
-                .card {
-                  background: $surface; border: 1px solid rgba(128,128,128,0.18);
-                  border-radius: 18px; padding: 22px;
-                }
-                .card h3 { margin-bottom: 8px; font-size: 17px; color: $accent; }
-                footer {
-                  text-align: center; padding: 28px 16px; opacity: 0.65; font-size: 13px;
-                  border-top: 1px solid rgba(128,128,128,0.16);
-                }
-              </style>
-            </head>
-            <body>
-              <header>
-                <div class="brand"><div class="logo">G</div><span>$safeTitle</span></div>
-                <span style="font-size:13px; opacity:0.7;">By $userName</span>
-              </header>
-              <section class="hero">
-                <div class="badge">Built Offline by Goldy Website Maker</div>
-                <h1>$safeTitle</h1>
-                <p class="lead">Clean, responsive, mobile-ready web experience created for $userName. Customize the sections, colors, and call-to-action anytime.</p>
-                <button class="btn" onclick="alert('Hello $userName! Your interactive button works.')">Get Started</button>
-              </section>
-              <section class="grid">
-                <div class="card"><h3>Fast & Responsive</h3><p>Looks sharp across phones, tablets, and desktops automatically.</p></div>
-                <div class="card"><h3>Modern Design</h3><p>Balanced typography, clean cards, and high-contrast readability.</p></div>
-                <div class="card"><h3>Ready to Share</h3><p>Copy or export this single HTML file anywhere with zero build tools.</p></div>
-              </section>
-              <footer>Created with Goldy for $userName &bull; $stylePreset Theme</footer>
-            </body>
-            </html>
-        """.trimIndent()
+        return FullStackProjectGenerator.generate(prompt, stylePreset).standaloneHtml
     }
 
     fun processCodingOffline(
@@ -1838,60 +1644,6 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
     private fun containsAny(text: String, vararg keywords: String): Boolean =
         keywords.any { text.contains(it) }
 
-    private val imageWordRegex = Regex("(?iu)\\b(images?|photos?|pictures?|pics?|tasveer(?:ein)?|फोटो|तस्वीर(?:ें)?|चित्र)\\b")
-    private val imageGenVerbRegex = Regex("(?iu)\\b(gen\\w*|generat\\w*|creat\\w*|mak\\w*|draw\\w*|paint\\w*|render\\w*|bana\\w*|बना\\w*)\\b")
-    private val drawStartRegex = Regex("(?iu)^(?:please\\s+|pls\\s+|plz\\s+)?(?:draw|paint|sketch)\\b")
-
-    /**
-     * Typo-tolerant image-generation intent: "genrat a image of porche", "photo of a cat",
-     * "draw a dragon", "tasveer banao pahad ki". Returns the cleaned subject (possibly empty),
-     * or null when the query is not an image-generation request.
-     */
-    private fun matchImagePrompt(query: String): String? {
-        val q = query.trim()
-        if (q.length < 4) return null
-        val hasImageWord = imageWordRegex.containsMatchIn(q)
-        val hasGenVerb = imageGenVerbRegex.containsMatchIn(q)
-        val startsDraw = drawStartRegex.containsMatchIn(q)
-        val ofAfterImage = Regex(
-            "(?iu)(?:image|images|photo|photos|picture|pictures|pic|pics|tasveer(?:ein)?|फोटो|तस्वीर(?:ें)?|चित्र)\\s+(?:of|ki|ka|ke)?\\s*\\S"
-        ).containsMatchIn(q)
-        val isImageRequest = (hasImageWord && hasGenVerb) || (hasImageWord && ofAfterImage) || startsDraw
-        if (!isImageRequest) return null
-
-        // 1) Subject right after the image noun: "image of <subject>" / "photo <subject>"
-        var subject: String? = Regex(
-            "(?iu)(?:image|images|photo|photos|picture|pictures|pic|pics|tasveer(?:ein)?|फोटो|तस्वीर(?:ें)?|चित्र)\\s+(?:of\\s+|ki\\s+|ka\\s+|ke\\s+)?(.+)$"
-        ).find(q)?.groupValues?.get(1)
-
-        // 2) "draw/paint/sketch <subject>"
-        if (subject.isNullOrBlank()) {
-            subject = Regex(
-                "(?iu)^(?:please\\s+|pls\\s+|plz\\s+)?(?:draw|paint|sketch)\\s+(?:me\\s+)?(?:a|an|the)?\\s*(.+)$"
-            ).find(q)?.groupValues?.get(1)
-        }
-
-        // 3) Fallback: clean the whole query.
-        if (subject.isNullOrBlank()) subject = q
-
-        val cleaned = subject
-            .replace(
-                Regex("(?iu)\\b(gen\\w*|generat\\w*|creat\\w*|mak\\w*|draw\\w*|paint\\w*|render\\w*|bana\\w*|बना\\w*|image|images|photo|photos|picture|pictures|pic|pics|tasveer(?:ein)?|फोटो|तस्वीर(?:ें)?|चित्र)\\b"),
-                " "
-            )
-            .replace(
-                Regex("(?iu)\\b(please|pls|plz|kindly|can|could|you|will|would|mujhe|mujhko|maine|mere|mera|meri|liye|karo|kardo|banao|bana|do|बनाओ|बना|को|की|का|के|एक|और|मुझे)\\b"),
-                " "
-            )
-            .replace(Regex("[?.,!;:]+"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-            .replace(Regex("(?iu)^(a|an|the|ek)\\s+"), "")
-            .replace(Regex("(?iu)\\s+(ki|ka|ke|ko|se|par|pe)$"), "")
-            .trim()
-        return cleaned.take(160)
-    }
-
     private fun localized(lang: AssistantLanguage, en: String, hi: String, hinglish: String): String =
         when (lang) {
             AssistantLanguage.ENGLISH -> en
@@ -1993,5 +1745,64 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
                 "Engineering Dossier for $userName"
             )
         )
+    }
+
+    private fun extractImageCreationPrompt(text: String): Pair<Boolean, String?> {
+        val t = text.trim()
+        val lower = t.lowercase()
+
+        val regex1 = Regex("""(?iu)^(?:please\s+)?(?:genrat\w*|generate|create|make|draw|paint|render)\s+(?:an?\s+|the\s+|me\s+)?(?:image|photo|pic|picture|wallpaper|drawing|tasveer|art)\s*(?:of|about|for|showing|with|ki|ka)?\s*(.+)$""")
+        val m1 = regex1.find(t)
+        if (m1 != null) {
+            val subject = m1.groupValues[1].trim()
+            if (subject.isNotBlank()) return true to subject
+        }
+
+        val regex2 = Regex("""(?iu)^(?:please\s+)?(?:image|photo|pic|picture|wallpaper|tasveer)\s+(?:of|about|for|ki|ka)\s+(.+)$""")
+        val m2 = regex2.find(t)
+        if (m2 != null) {
+            val subject = m2.groupValues[1].trim()
+            if (subject.isNotBlank()) return true to subject
+        }
+
+        val regex3 = Regex("""(?iu)^(.+?)\s+(?:ki\s+|ka\s+)?(?:photo|pic|image|picture|tasveer|wallpaper)\s+(?:banao|banado|chahiye|create|generate|dikhao)$""")
+        val m3 = regex3.find(t)
+        if (m3 != null) {
+            val subject = m3.groupValues[1].trim()
+            if (subject.isNotBlank()) return true to subject
+        }
+
+        val hasGenWord = Regex("""(?iu)\b(genrat\w*|generate|create|draw|make|paint)\b""").containsMatchIn(lower)
+        val hasImgWord = Regex("""(?iu)\b(image|photo|pic|picture|wallpaper|tasveer|art|drawing|chitra)\b""").containsMatchIn(lower)
+        if (hasGenWord && hasImgWord) {
+            val cleaned = t
+                .replace(Regex("""(?iu)\b(please|genrat\w*|generate|create|draw|make|paint|an?|the|me|image|photo|pic|picture|wallpaper|tasveer|art|chitra|banao|banado|of|for|about|ki|ka)\b"""), " ")
+                .trim()
+                .replace(Regex("""\s+"""), " ")
+            return true to (if (cleaned.isNotBlank()) cleaned else null)
+        }
+
+        if (containsAny(lower, "create image", "generate image", "ai image", "draw image", "photo banao", "tasveer banao", "चित्र बनाओ", "image creation", "image maker", "ai drawing", "image studio")) {
+            return true to null
+        }
+
+        return false to null
+    }
+
+    private fun extract3DModelTarget(text: String): Pair<Boolean, String> {
+        val lower = text.lowercase()
+        val is3d = containsAny(lower, "3d model", "3d models", "3d studio", "3d viewer", "3d car", "3d porsche", "3d robot", "3d drone", "3d watch", "open 3d", "3d animation", "3d mesh", "show 3d", "3d view", "model 3d") ||
+                Regex("""(?iu)\b(3d|three\s*d)\b""").containsMatchIn(lower)
+
+        if (!is3d) return false to ""
+
+        val modelId = when {
+            containsAny(lower, "mech", "robot", "bot", "titan", "cyborg") -> "robot"
+            containsAny(lower, "drone", "quadcopter", "uav", "fpv") -> "drone"
+            containsAny(lower, "watch", "smartwatch", "clock", "chronograph") -> "watch"
+            containsAny(lower, "tower", "building", "skyscraper", "city", "cyberpunk") -> "tower"
+            else -> "porsche"
+        }
+        return true to modelId
     }
 }

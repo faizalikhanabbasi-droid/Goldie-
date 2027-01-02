@@ -1,624 +1,981 @@
 package com.example.engine
 
 import android.content.Context
-import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
-data class ProjectFile(val path: String, val content: String)
-
-data class GeneratedProject(
-    val name: String,
-    val summary: String,
-    val files: List<ProjectFile>,
-    val domain: String,
-    val source: String = "OFFLINE ENGINE"
-) {
-    val standaloneHtml: String
-        get() {
-            val css = files.filter { it.path.endsWith(".css") }.joinToString("\n") { it.content }
-            val js = files.filter { it.path.endsWith(".js") }.joinToString("\n") { it.content }
-            val base = files.firstOrNull { it.path.endsWith("index.html") }?.content
-                ?: "<!DOCTYPE html><html><body></body></html>"
-            return base
-                .replace("<!--GOLDY_CSS-->", "<style>\n$css\n</style>")
-                .replace("<!--GOLDY_JS-->", "<script>\n$js\n</script>")
-        }
-}
-
 /**
- * Production-grade multi-file app/website generator.
- * Ships full working domain blueprints (food delivery, marketplace, generic SaaS)
- * that run completely offline in WebView, and can also assemble AI-generated
- * multi-file projects from Gemini using a robust file-marker protocol.
+ * Multi-file Full-Stack Project Generator (inspired by OpenAI Skydive & Antigravity IDE).
+ * Generates modular web applications (index.html, styles.css, data.js, app.js, README.md),
+ * bundled standalone single-file HTML for WebView execution, and .zip exports.
  */
 object FullStackProjectGenerator {
-    private const val TAG = "FullStackProjectGenerator"
 
-    /**
-     * True when the user is asking for a real app/website/product build rather than a
-     * generic code question. Domain blueprints (Zomato/Amazon class) always match.
-     */
-    fun matches(prompt: String): Boolean {
-        val lower = prompt.lowercase()
-        val domainHit = lower.containsAny(
-            "zomato", "swiggy", "food delivery", "delivery app", "restaurant app", "order food",
-            "amazon", "flipkart", "ecommerce", "e-commerce", "marketplace", "shopping app",
-            "online store", "cart app", "shop app", "grocery", "bigbasket", "blinkit", "zepto",
-            "ola", "uber", "taxi", "ride booking", "netflix", "youtube clone", "instagram clone",
-            "whatsapp clone", "twitter clone", "facebook", "airbnb", "booking", "hotel",
-            "fitness app", "gym app", "recipe app", "notes app", "music app", "finance app",
-            "wallet", "bank app", "quiz app", "chat app", "dating app", "travel app", "news app",
-            "blog", "portfolio", "dashboard", "admin panel", "crm", "inventory", "pos ",
-            "kirana", "dukaan", "store", "website", "web app", "webapp", "landing page"
-        )
-        val buildVerb = lower.containsAny(
-            "make", "build", "create", "design", "generate", "banao", "bana", "banaa",
-            "banaye", "banaiye", "develop", "code", "ready", "chahiye", "chahie"
-        )
-        val appWord = lower.containsAny("app", "application", "website", "site", "platform", "software", "portal")
-        return domainHit || (appWord && buildVerb)
-    }
+    data class ProjectFile(
+        val path: String,
+        val content: String,
+        val language: String = "plaintext"
+    )
 
-    fun generate(prompt: String, userName: String): GeneratedProject {
-        val lower = prompt.lowercase()
-        val owner = userName.ifBlank { "Faiz" }
+    data class GeneratedProject(
+        val title: String,
+        val description: String,
+        val files: List<ProjectFile>,
+        val standaloneHtml: String
+    )
+
+    fun generate(prompt: String, stylePreset: String = "Obsidian Gold"): GeneratedProject {
+        val p = prompt.lowercase()
         return when {
-            lower.containsAny("zomato", "swiggy", "food delivery", "delivery app", "restaurant app", "order food", "biryani", "pizza app", "cafe app", "menu app") ->
-                foodDeliveryProject(prompt.trim().ifBlank { "Goldy Eats" }, owner)
-            lower.containsAny("amazon", "flipkart", "ecommerce", "e-commerce", "marketplace", "shopping app", "online store", "cart app", "shop app") ->
-                marketplaceProject(prompt.trim().ifBlank { "Goldy Mart" }, owner)
-            else -> genericProject(prompt.trim().ifBlank { "My App" }, owner)
+            p.contains("zomato") || p.contains("swiggy") || p.contains("food") || p.contains("restaurant") || p.contains("cafe") || p.contains("café") -> {
+                generateFoodDeliveryProject(prompt, stylePreset)
+            }
+            p.contains("amazon") || p.contains("flipkart") || p.contains("ecommerce") || p.contains("shop") || p.contains("store") -> {
+                generateEcommerceProject(prompt, stylePreset)
+            }
+            p.contains("gym") || p.contains("fitness") || p.contains("workout") -> {
+                generateFitnessProject(prompt, stylePreset)
+            }
+            else -> {
+                generateDynamicPortfolioProject(prompt, stylePreset)
+            }
         }
     }
 
-    private fun String.containsAny(vararg keys: String): Boolean = keys.any { contains(it) }
+    private fun generateFoodDeliveryProject(prompt: String, stylePreset: String): GeneratedProject {
+        val title = if (prompt.contains("café", ignoreCase = true) || prompt.contains("cafe", ignoreCase = true)) {
+            "Raman's Artisan Café"
+        } else {
+            "Zomato-Express Food Delivery"
+        }
 
-    private fun htmlShell(title: String, themeAttr: String, body: String): String = """<!DOCTYPE html>
+        val html = """
+<!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0b0b10">
-<title>$title</title>
-<!--GOLDY_CSS-->
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>$title</title>
+  <link rel="stylesheet" href="styles.css">
 </head>
-<body $themeAttr>
-<div id="app"></div>
-<div id="toast" class="toast"></div>
-<div id="modal" class="modal-backdrop" onclick="if(event.target===this)closeModal()"><div id="modalBody" class="modal-card"></div></div>
-<!--GOLDY_JS-->
+<body>
+  <header class="app-header">
+    <div class="header-content">
+      <div class="brand">
+        <span class="logo-icon">🍔</span>
+        <h1>$title</h1>
+      </div>
+      <div class="search-bar">
+        <input type="text" id="searchInput" placeholder="Search delicious dishes or cafes...">
+      </div>
+      <button class="cart-btn" id="openCartBtn">
+        🛒 Cart (<span id="cartCount">0</span>)
+      </button>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="banner">
+      <h2>Flat 50% OFF on First 3 Orders!</h2>
+      <p>Use coupon code <strong>GOLDY50</strong> at checkout.</p>
+    </section>
+
+    <div class="category-tabs" id="categoryTabs"></div>
+
+    <section class="dishes-grid" id="dishesGrid"></section>
+  </main>
+
+  <!-- Cart Modal -->
+  <div class="modal-backdrop" id="cartModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Your Order</h3>
+        <button class="close-btn" id="closeCartBtn">&times;</button>
+      </div>
+      <div class="cart-items" id="cartItemsList"></div>
+      <div class="cart-summary">
+        <div class="coupon-section">
+          <input type="text" id="couponInput" placeholder="Enter coupon (GOLDY50)">
+          <button id="applyCouponBtn">Apply</button>
+        </div>
+        <div class="total-row">
+          <span>Subtotal:</span> <span id="subtotalText">₹0</span>
+        </div>
+        <div class="total-row discount-row" id="discountRow" style="display:none;">
+          <span>Discount:</span> <span id="discountText">-₹0</span>
+        </div>
+        <div class="total-row final-total">
+          <span>Total:</span> <span id="totalText">₹0</span>
+        </div>
+        <button class="checkout-btn" id="checkoutBtn">Proceed to Payment (Cash/UPI)</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
-"""
+""".trimIndent()
 
-    private val sharedBaseCss = """
-:root{--bg:#0b0b10;--surface:#15151d;--surface2:#1d1d28;--line:rgba(255,255,255,.10);--text:#f6f6f8;--muted:#9a9aa8;--gold:#f5c542;--red:#ef4444;--green:#34d399;--blue:#38bdf8;--radius:16px}
-body.light{--bg:#f6f6f9;--surface:#fff;--surface2:#f0f0f5;--line:rgba(0,0,0,.10);--text:#15151b;--muted:#666678}
-*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;min-height:100vh;padding-bottom:76px}
-button,input,select{font:inherit;color:inherit}
-button{cursor:pointer;border:none;background:none}
-.app-shell{max-width:1080px;margin:0 auto;padding:0 14px}
-.topbar{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(16px);border-bottom:1px solid var(--line);padding:12px 14px}
-.topbar-in{max-width:1080px;margin:0 auto;display:flex;align-items:center;gap:10px}
-.brand{font-weight:900;font-size:18px;letter-spacing:-.4px;display:flex;align-items:center;gap:7px;white-space:nowrap}
-.brand b{color:var(--gold)}
-.search{flex:1;display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:9px 14px;min-width:0}
-.search input{flex:1;background:none;border:none;outline:none;font-size:13px;min-width:0}
-.icon-btn{width:36px;height:36px;border-radius:50%;background:var(--surface);border:1px solid var(--line);display:grid;place-items:center;font-size:16px;flex-shrink:0;position:relative}
-.badge-count{position:absolute;top:-4px;right:-4px;background:var(--gold);color:#111;font-size:10px;font-weight:800;min-width:17px;height:17px;border-radius:9px;display:grid;place-items:center;padding:0 4px}
-.hero{border-radius:22px;padding:24px 20px;margin:14px 0;background:linear-gradient(125deg,#262016,#191923 60%,#12121b);border:1px solid var(--line);position:relative;overflow:hidden}
-.hero h1{font-size:26px;line-height:1.15;letter-spacing:-.6px;max-width:520px}
-.hero p{color:var(--muted);font-size:13px;margin-top:8px;max-width:480px;line-height:1.5}
-.hero .cta{margin-top:16px;display:flex;gap:8px;flex-wrap:wrap}
-.pill{padding:9px 16px;border-radius:999px;background:var(--gold);color:#111;font-weight:800;font-size:12px}
-.pill.ghost{background:var(--surface2);color:var(--text);border:1px solid var(--line)}
-.section-title{font-size:16px;font-weight:800;margin:18px 0 10px;display:flex;align-items:center;justify-content:space-between}
-.section-title small{color:var(--muted);font-weight:500;font-size:11px}
-.chips{display:flex;gap:7px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none}
-.chips::-webkit-scrollbar{display:none}
-.chip{padding:7px 13px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:12px;white-space:nowrap;font-weight:600}
-.chip.active{background:var(--gold);color:#111;border-color:var(--gold)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
-.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column;transition:transform .18s ease,border-color .18s}
-.card:hover{transform:translateY(-2px);border-color:rgba(245,197,66,.45)}
-.thumb{height:108px;display:grid;place-items:center;font-size:40px;position:relative;background:linear-gradient(135deg,var(--c1,#2a2a38),var(--c2,#15151f))}
-.discount{position:absolute;top:8px;left:8px;background:var(--gold);color:#111;font-size:10px;font-weight:900;padding:3px 7px;border-radius:6px}
-.fav{position:absolute;top:8px;right:8px;width:26px;height:26px;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;font-size:13px}
-.card-body{padding:11px;display:flex;flex-direction:column;gap:5px;flex:1}
-.card-title{font-size:13px;font-weight:700;line-height:1.3}
-.muted{color:var(--muted);font-size:11px}
-.price{font-size:15px;font-weight:900;color:var(--gold)}
-.price s{color:var(--muted);font-size:11px;font-weight:500;margin-left:5px}
-.row-between{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.btn{padding:9px 14px;border-radius:10px;background:var(--gold);color:#111;font-weight:800;font-size:12px}
-.btn.secondary{background:var(--surface2);color:var(--text);border:1px solid var(--line)}
-.btn.danger{background:var(--red);color:#fff}
-.btn.full{width:100%}
-.bottomnav{position:fixed;bottom:0;left:0;right:0;z-index:30;background:color-mix(in srgb,var(--surface) 94%,transparent);backdrop-filter:blur(16px);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:7px 6px calc(7px + env(safe-area-inset-bottom))}
-.bottomnav button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;color:var(--muted);padding:4px 10px;border-radius:10px;min-width:56px}
-.bottomnav button.active{color:var(--gold);background:rgba(245,197,66,.10)}
-.bottomnav span{font-size:18px}
-.toast{position:fixed;bottom:82px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:999px;font-size:12px;font-weight:700;opacity:0;pointer-events:none;transition:.22s;z-index:60;white-space:nowrap;max-width:90vw;overflow:hidden;text-overflow:ellipsis}
-.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
-.modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.75);display:none;align-items:flex-end;justify-content:center;z-index:50;backdrop-filter:blur(4px)}
-.modal-backdrop.open{display:flex}
-.modal-card{width:100%;max-width:560px;max-height:88vh;overflow-y:auto;background:var(--surface);border:1px solid var(--line);border-radius:22px 22px 0 0;padding:18px}
-.modal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;font-weight:900;font-size:16px}
-.field{display:flex;flex-direction:column;gap:5px;margin-bottom:11px}
-.field label{font-size:11px;color:var(--muted);font-weight:700}
-.field input,.field select,.field textarea{background:var(--surface2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:13px;outline:none;width:100%}
-.field input:focus,.field textarea:focus,.field select:focus{border-color:var(--gold)}
-.list-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
-.qty{display:flex;align-items:center;gap:8px;background:var(--surface2);border-radius:999px;padding:3px 6px}
-.qty button{width:24px;height:24px;border-radius:50%;background:var(--gold);color:#111;font-weight:900}
-.stars{color:var(--gold);font-size:11px}
-.empty{text-align:center;padding:48px 16px;color:var(--muted)}
-.empty .em{font-size:46px;display:block;margin-bottom:10px}
-.profile-head{display:flex;align-items:center;gap:14px;padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:18px;margin:14px 0}
-.avatar{width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,var(--gold),#e11d48);display:grid;place-items:center;font-weight:900;font-size:20px;color:#111}
-.banner{padding:10px 13px;border-radius:12px;background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.3);color:var(--green);font-size:12px;margin:10px 0}
-.credit{text-align:center;color:var(--muted);font-size:10px;padding:18px 0 8px}
-@media(min-width:720px){.bottomnav{border-radius:18px;bottom:14px;left:50%;transform:translateX(-50%);width:auto;min-width:360px}.grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}}
-"""
+        val css = """
+:root {
+  --primary: #D4AF37;
+  --bg-dark: #0A0B0F;
+  --card-bg: #141721;
+  --card-border: #242938;
+  --text-main: #FFFFFF;
+  --text-muted: #9CA3AF;
+  --accent-green: #10B981;
+}
 
-    private fun foodDeliveryProject(title: String, owner: String): GeneratedProject {
-        val safeTitle = title.replace("\"", "\\\"").take(48)
-        val dataJs = """const RESTAURANTS = [
-{id:'r1',name:'Biryani Blues',emoji:'🍛',cuisine:'Biryani • Mughlai • Kebab',rating:4.7,time:'28 min',fee:29,c1:'#4b2e1e',c2:'#1b1410',off:'50% OFF',items:[
-{id:'d1',name:'Hyderabadi Dum Biryani',price:329,mrp:459,veg:false,emoji:'🍚',desc:'Slow-cooked basmati, saffron, tender chicken & mint raita'},
-{id:'d2',name:'Galouti Kebab Plate',price:289,mrp:399,veg:false,emoji:'🍢',desc:'Melt-in-mouth Lucknowi kebabs with warqi paratha'},
-{id:'d3',name:'Paneer Tikka Biryani',price:279,mrp:379,veg:true,emoji:'🥘',desc:'Smoky paneer, fried onions & fragrant basmati'},
-{id:'d4',name:'Chicken 65',price:239,mrp:319,veg:false,emoji:'🍗',desc:'Crispy spiced bites with curry leaf & green chilli'}]},
-{id:'r2',name:'Pizza Studio',emoji:'🍕',cuisine:'Italian • Pizza • Pasta',rating:4.6,time:'24 min',fee:0,c1:'#2e2438',c2:'#14101c',off:'FREE DELIVERY',items:[
-{id:'d5',name:'Margherita Classica',price:299,mrp:449,veg:true,emoji:'🍕',desc:'San Marzano tomato, fresh mozzarella & basil'},
-{id:'d6',name:'Peri Peri Chicken Pizza',price:399,mrp:549,veg:false,emoji:'🍕',desc:'Spicy peri peri chicken, jalapeno & extra cheese'},
-{id:'d7',name:'Truffle Mushroom Pasta',price:349,mrp:469,veg:true,emoji:'🍝',desc:'Creamy truffle sauce, button mushroom & parmesan'},
-{id:'d8',name:'Garlic Breadsticks',price:149,mrp:199,veg:true,emoji:'🥖',desc:'Oven-baked with herb butter & marinara dip'}]},
-{id:'r3',name:'Wok & Roll',emoji:'🍜',cuisine:'Chinese • Asian • Momos',rating:4.5,time:'31 min',fee:35,c1:'#1b3a34',c2:'#0f1c1a',off:'₹100 OFF',items:[
-{id:'d9',name:'Hakka Noodles',price:219,mrp:299,veg:true,emoji:'🍜',desc:'Wok-tossed noodles, crunchy veggies & soy'},
-{id:'d10',name:'Chilli Chicken',price:279,mrp:369,veg:false,emoji:'🥡',desc:'Crispy chicken in spicy ginger-soy glaze'},
-{id:'d11',name:'Steamed Chicken Momos',price:189,mrp:259,veg:false,emoji:'🥟',desc:'8 juicy momos with fiery red chutney'},
-{id:'d12',name:'Thai Green Curry',price:319,mrp:419,veg:true,emoji:'🍲',desc:'Coconut milk, Thai basil & jasmine rice'}]},
-{id:'r4',name:'The Burger Lab',emoji:'🍔',cuisine:'Burgers • Fries • Shakes',rating:4.8,time:'22 min',fee:19,c1:'#3d2a12',c2:'#1a1208',off:'BUY 1 GET 1',items:[
-{id:'d13',name:'Smash Classic Burger',price:249,mrp:349,veg:false,emoji:'🍔',desc:'Double smashed patty, cheddar, pickles & house sauce'},
-{id:'d14',name:'Crispy Veg Burger',price:189,mrp:269,veg:true,emoji:'🍔',desc:'Golden veggie patty, lettuce & chipotle mayo'},
-{id:'d15',name:'Loaded Peri Fries',price:159,mrp:219,veg:true,emoji:'🍟',desc:'Crispy fries, cheese sauce & peri peri dust'},
-{id:'d16',name:'Belgian Chocolate Shake',price:179,mrp:239,veg:true,emoji:'🥤',desc:'Thick cocoa shake topped with whipped cream'}]},
-{id:'r5',name:'Chaat Bazaar',emoji:'🥨',cuisine:'Street Food • Chaat • Sweets',rating:4.4,time:'19 min',fee:0,c1:'#3c2e16',c2:'#1b150c',off:'20% OFF',items:[
-{id:'d17',name:'Pani Puri (8 pcs)',price:99,mrp:139,veg:true,emoji:'🥨',desc:'Crisp puris, spiced potato & mint-chilli water'},
-{id:'d18',name:'Dahi Bhalla',price:119,mrp:159,veg:true,emoji:'🥣',desc:'Soft lentil dumplings, curd, tamarind & sev'},
-{id:'d19',name:'Aloo Tikki Chaat',price:139,mrp:189,veg:true,emoji:'🥔',desc:'Pan-fried potato patties with chutneys & yoghurt'},
-{id:'d20',name:'Gulab Jamun (2 pcs)',price:89,mrp:119,veg:true,emoji:'🍯',desc:'Warm khoya dumplings in cardamom syrup'}]},
-{id:'r6',name:'Green Bowl',emoji:'🥗',cuisine:'Healthy • Salads • Bowls',rating:4.6,time:'26 min',fee:25,c1:'#1c3d24',c2:'#0e1c12',off:'15% OFF',items:[
-{id:'d21',name:'Grilled Paneer Bowl',price:279,mrp:359,veg:true,emoji:'🥗',desc:'Quinoa, grilled paneer, avocado & citrus dressing'},
-{id:'d22',name:'Chicken Caesar Wrap',price:259,mrp:329,veg:false,emoji:'🌯',desc:'Chargrilled chicken, romaine & parmesan'},
-{id:'d23',name:'Berry Yogurt Parfait',price:169,mrp:219,veg:true,emoji:'🫐',desc:'Greek curd, fresh berries & granola crunch'}]}
+* { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+body { background: var(--bg-dark); color: var(--text-main); min-height: 100vh; }
+
+.app-header { background: #11141E; border-bottom: 1px solid var(--card-border); padding: 14px 20px; position: sticky; top: 0; z-index: 10; }
+.header-content { max-width: 1100px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.logo-icon { font-size: 26px; }
+.brand h1 { font-size: 20px; font-weight: 700; color: var(--primary); }
+
+.search-bar { flex: 1; min-width: 200px; }
+.search-bar input { width: 100%; padding: 10px 16px; border-radius: 20px; background: #1C2030; border: 1px solid var(--card-border); color: #FFF; outline: none; }
+
+.cart-btn { background: var(--primary); color: #000; border: none; padding: 10px 18px; border-radius: 20px; font-weight: 700; cursor: pointer; transition: 0.2s; }
+.cart-btn:hover { transform: scale(1.04); }
+
+.container { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+.banner { background: linear-gradient(135deg, #2D2305, #141721); border: 1px solid var(--primary); padding: 20px; border-radius: 16px; margin-bottom: 24px; text-align: center; }
+.banner h2 { color: var(--primary); margin-bottom: 6px; }
+
+.category-tabs { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 12px; margin-bottom: 20px; }
+.tab-btn { background: #1C2030; color: var(--text-muted); border: 1px solid var(--card-border); padding: 8px 18px; border-radius: 20px; cursor: pointer; white-space: nowrap; }
+.tab-btn.active { background: var(--primary); color: #000; font-weight: 700; }
+
+.dishes-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; }
+.dish-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; transition: 0.2s; }
+.dish-card:hover { transform: translateY(-4px); border-color: var(--primary); }
+.dish-img { height: 140px; background: #202435; display: flex; align-items: center; justify-content: center; font-size: 54px; }
+.dish-info { padding: 16px; flex: 1; display: flex; flex-direction: column; }
+.dish-name { font-size: 16px; font-weight: 600; margin-bottom: 6px; }
+.dish-desc { font-size: 12px; color: var(--text-muted); flex: 1; margin-bottom: 12px; }
+.dish-bottom { display: flex; align-items: center; justify-content: space-between; }
+.dish-price { font-size: 17px; font-weight: 700; color: var(--primary); }
+.add-btn { background: #2A3045; color: #FFF; border: none; padding: 6px 14px; border-radius: 12px; cursor: pointer; font-weight: 600; }
+.add-btn:hover { background: var(--primary); color: #000; }
+
+/* Modal */
+.modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); z-index: 100; align-items: center; justify-content: center; }
+.modal-backdrop.open { display: flex; }
+.modal { background: #141721; border: 1px solid var(--card-border); border-radius: 20px; width: 92%; max-width: 480px; max-height: 85vh; display: flex; flex-direction: column; overflow: hidden; }
+.modal-header { padding: 16px 20px; border-bottom: 1px solid var(--card-border); display: flex; justify-content: space-between; align-items: center; }
+.close-btn { background: none; border: none; font-size: 24px; color: var(--text-muted); cursor: pointer; }
+.cart-items { padding: 16px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+.cart-item { display: flex; justify-content: space-between; align-items: center; background: #1A1E2C; padding: 10px 14px; border-radius: 12px; }
+.coupon-section { display: flex; gap: 8px; margin-bottom: 14px; }
+.coupon-section input { flex: 1; padding: 8px 12px; border-radius: 10px; background: #1A1E2C; border: 1px solid var(--card-border); color: #FFF; }
+.coupon-section button { padding: 8px 14px; background: #2A3045; color: #FFF; border: none; border-radius: 10px; cursor: pointer; }
+.cart-summary { padding: 16px 20px; border-top: 1px solid var(--card-border); background: #11141E; }
+.total-row { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 14px; color: var(--text-muted); }
+.discount-row { color: var(--accent-green); }
+.final-total { font-size: 18px; font-weight: 700; color: #FFF; margin-top: 8px; }
+.checkout-btn { width: 100%; background: var(--primary); color: #000; border: none; padding: 14px; border-radius: 14px; font-size: 16px; font-weight: 700; cursor: pointer; margin-top: 14px; }
+""".trimIndent()
+
+        val dataJs = """
+const MENU_DATA = [
+  { id: 1, name: "Signature Truffle Burger", category: "Burgers", price: 299, desc: "Smoked artisan patty with black truffle aioli & aged cheddar", icon: "🍔" },
+  { id: 2, name: "Crunchy Double Patty", category: "Burgers", price: 249, desc: "Golden spiced crunch patty with jalapeno relish", icon: "🍔" },
+  { id: 3, name: "Artisan Woodfired Margherita", category: "Pizza", price: 349, desc: "San Marzano tomatoes, buffalo mozzarella, fresh basil", icon: "🍕" },
+  { id: 4, name: "Fiery Paneer & Capsicum", category: "Pizza", price: 399, desc: "Tandoori smoked paneer, crisp bell peppers & peri peri drizzle", icon: "🍕" },
+  { id: 5, name: "Vietnamese Cold Brew", category: "Beverages", price: 180, desc: "18-hr slow extracted robusta with condensed milk", icon: "☕" },
+  { id: 6, name: "Hazelnut Mocha Frappe", category: "Beverages", price: 220, desc: "Dark espresso blended with Belgian chocolate & roasted hazelnuts", icon: "🥤" },
+  { id: 7, name: "Golden Crisp Belgian Waffles", category: "Desserts", price: 210, desc: "Served with maple syrup, whipped cream & Belgian chocolate", icon: "🧇" },
+  { id: 8, name: "Molten Dark Lava Cake", category: "Desserts", price: 170, desc: "Rich 70% dark cocoa lava with vanilla ice cream", icon: "🍰" }
 ];
-const CATEGORIES = ['All','Biryani','Pizza','Chinese','Burgers','Street Food','Healthy','Desserts','Veg Only'];
-"""
+""".trimIndent()
 
-        val appJs = """let state = JSON.parse(localStorage.getItem('goldy_eats_state')||'null')||{tab:'home',cart:{},orders:[],favs:[],address:'Home • Connaught Place, New Delhi',cat:'All',q:'',sort:'rating',theme:'dark',user:'$owner'};
-const save=()=>localStorage.setItem('goldy_eats_state',JSON.stringify(state));
-const toast=(m)=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._x);t._x=setTimeout(()=>t.classList.remove('show'),1900)};
-const esc=(s)=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const allItems=()=>RESTAURANTS.flatMap(r=>r.items.map(i=>({...i,rid:r.id,rname:r.name,rtime:r.time})));
-const cartList=()=>Object.entries(state.cart).map(([id,q])=>({...allItems().find(i=>i.id===id),q})).filter(i=>i.id);
-const cartCount=()=>cartList().reduce((s,i)=>s+i.q,0);
-const subtotal=()=>cartList().reduce((s,i)=>s+i.price*i.q,0);
-const go=(tab)=>{state.tab=tab;save();render();window.scrollTo({top:0,behavior:'smooth'})};
-const openModal=(html)=>{document.getElementById('modalBody').innerHTML=html;document.getElementById('modal').classList.add('open')};
-const closeModal=()=>document.getElementById('modal').classList.remove('open');
-function addToCart(id){state.cart[id]=(state.cart[id]||0)+1;save();render();toast('Added to cart')}
-function setQty(id,d){const n=(state.cart[id]||0)+d;if(n<=0)delete state.cart[id];else state.cart[id]=n;save();render()}
-function toggleFav(id){const i=state.favs.indexOf(id);if(i<0){state.favs.push(id);toast('Saved to favourites')}else{state.favs.splice(i,1);toast('Removed from favourites')}save();render()}
-function openItem(id){const it=allItems().find(x=>x.id===id);if(!it)return;
-openModal('<div class="modal-head"><span>'+esc(it.name)+'</span><button onclick="closeModal()">✕</button></div>'+
-'<div class="thumb" style="height:140px;border-radius:14px;background:linear-gradient(135deg,'+(RESTAURANTS.find(r=>r.id===it.rid).c1)+','+(RESTAURANTS.find(r=>r.id===it.rid).c2)+')">'+it.emoji+'</div>'+
-'<div style="margin-top:12px" class="row-between"><div class="price">₹'+it.price+' <s>₹'+it.mrp+'</s></div><div class="muted">'+(it.veg?'🟢 Veg':'🔴 Non-veg')+' • ⭐ 4.'+(3+it.price%6)+'</div></div>'+
-'<p class="muted" style="margin:10px 0;line-height:1.5">'+esc(it.desc)+'</p>'+
-'<p class="muted">From <b>'+esc(it.rname)+'</b> • '+it.rtime+' delivery</p>'+
-'<button class="btn full" style="margin-top:14px" onclick="addToCart(\''+it.id+'\');closeModal()">Add to Cart • ₹'+it.price+'</button>')}
-function openRestaurant(rid){const r=RESTAURANTS.find(x=>x.id===rid);if(!r)return;
-openModal('<div class="modal-head"><span>'+r.emoji+' '+esc(r.name)+'</span><button onclick="closeModal()">✕</button></div>'+
-'<div class="banner">'+esc(r.off)+' • '+r.time+' • ₹'+r.fee+' delivery • ⭐ '+r.rating+'</div>'+
-r.items.map(i=>'<div class="list-row"><div style="font-size:28px">'+i.emoji+'</div><div style="flex:1"><div class="card-title">'+esc(i.name)+'</div><div class="muted">₹'+i.price+' • '+(i.veg?'🟢':'🔴')+'</div></div><button class="btn" onclick="addToCart(\''+i.id+'\')">ADD</button></div>').join(''))}
-function placeOrder(){const items=cartList();if(!items.length){toast('Your cart is empty');return}
-const code=(document.getElementById('coupon')?.value||'').trim().toUpperCase();let disc=0;
-if(code==='GOLDY50'||code==='ZOMATO50')disc=Math.round(subtotal()*0.5);
-else if(code==='FREEDEL')disc=29;
-const total=Math.max(0,subtotal()-disc+29);
-const order={id:'GY'+Math.floor(100000+Math.random()*900000),items:items.map(i=>({name:i.name,q:i.q,price:i.price})),total,total0:subtotal(),disc,address:state.address,date:new Date().toLocaleString(),status:0};
-state.orders.unshift(order);state.cart={};save();closeModal();go('orders');toast('Order placed! Live tracking started')}
-function advanceOrder(id){const o=state.orders.find(x=>x.id===id);if(o&&o.status<3){o.status++;save();render();toast(['','Restaurant confirmed','Preparing your food','Out for delivery','Delivered!'][o.status])}}
-function checkout(){if(!cartList().length){toast('Add something first');return}
-openModal('<div class="modal-head"><span>Checkout</span><button onclick="closeModal()">✕</button></div>'+
-'<div class="field"><label>Delivery address</label><input id="coAddr" value="'+esc(state.address)+'"></div>'+
-'<div class="field"><label>Coupon (try GOLDY50 or FREEDEL)</label><input id="coupon" placeholder="Enter code"></div>'+
-'<div class="banner">Subtotal ₹'+subtotal()+' • Delivery ₹29 • Taxes included</div>'+
-'<div class="row-between" style="margin:12px 0"><b>Total</b><div class="price">₹'+(subtotal()+29)+'</div></div>'+
-'<button class="btn full" onclick="state.address=document.getElementById(\'coAddr\').value||state.address;placeOrder()">Place Order</button>')}
-function setAddress(){openModal('<div class="modal-head"><span>Delivery Location</span><button onclick="closeModal()">✕</button></div>'+
-'<div class="field"><label>Address</label><input id="addrInput" value="'+esc(state.address)+'"></div>'+
-'<button class="btn full" onclick="state.address=document.getElementById(\'addrInput\').value||state.address;save();closeModal();render();toast(\'Location updated\')">Save Location</button>')}
-function render(){document.body.className=state.theme==='light'?'light':'';
-const app=document.getElementById('app');let body='';
-const header='<div class="topbar"><div class="topbar-in"><div class="brand">🛵 <b>$safeTitle</b></div>'+
-'<div class="search"><span>🔍</span><input id="q" placeholder="Search restaurants or dishes..." value="'+esc(state.q)+'"></div>'+
-'<button class="icon-btn" onclick="state.theme=state.theme===\'dark\'?\'light\':\'dark\';save();render()">'+(state.theme==='dark'?'☀️':'🌙')+'</button>'+
-'<button class="icon-btn" onclick="go(\'cart\')">🛒<span class="badge-count">'+cartCount()+'</span></button></div></div>';
-if(state.tab==='home'){
-const q=state.q.toLowerCase();
-let cards=RESTAURANTS.filter(r=>!q||r.name.toLowerCase().includes(q)||r.cuisine.toLowerCase().includes(q)||r.items.some(i=>i.name.toLowerCase().includes(q)));
-body='<div class="app-shell"><div class="hero"><div class="muted" style="color:var(--gold);font-weight:800;letter-spacing:1px">DELIVERING TO '+esc(state.address.split('•')[0].trim().toUpperCase())+'</div>'+
-'<h1>Cravings? Delivered in minutes.</h1><p>Real restaurants, live order tracking, exclusive coupons & your favourite dishes — all in one place.</p>'+
-'<div class="cta"><button class="pill" onclick="document.getElementById(\'q\').focus()">Explore Food</button><button class="pill ghost" onclick="setAddress()">📍 Change Address</button></div></div>'+
-'<div class="section-title">Filter by category</div><div class="chips">'+CATEGORIES.map(c=>'<button class="chip '+(state.cat===c?'active':'')+'" onclick="state.cat=\''+c+'\';save();render()">'+c+'</button>').join('')+'</div>'+
-'<div class="section-title">Restaurants near you <small>'+cards.length+' outlets</small></div><div class="grid">'+
-cards.map(r=>'<div class="card" onclick="openRestaurant(\''+r.id+'\')"><div class="thumb" style="--c1:'+r.c1+';--c2:'+r.c2+'"><span class="discount">'+esc(r.off)+'</span>'+r.emoji+'</div>'+
-'<div class="card-body"><div class="row-between"><div class="card-title">'+esc(r.name)+'</div><span class="stars">★ '+r.rating+'</span></div>'+
-'<div class="muted">'+esc(r.cuisine)+'</div><div class="row-between"><span class="muted">🕒 '+r.time+' • ₹'+r.fee+' fee</span><span class="muted">'+r.items.length+' dishes</span></div></div></div>').join('')+'</div>'+
-(state.cat==='Veg Only'?'<div class="section-title">Pure Veg Picks</div><div class="grid">'+allItems().filter(i=>i.veg).slice(0,6).map(dishCard).join('')+'</div>':'')+
-'<div class="credit">Created by Faiz • Goldy Full-Stack Studio</div></div>';
-}else if(state.tab==='search'){
-const q=state.q.toLowerCase();const list=allItems().filter(i=>!q||i.name.toLowerCase().includes(q)||i.desc.toLowerCase().includes(q)||i.rname.toLowerCase().includes(q));
-body='<div class="app-shell"><div class="section-title">Search dishes <small>'+list.length+' results</small></div>'+
-(state.cat==='Veg Only'?'<div class="chips"><button class="chip active">🟢 Pure Veg</button><button class="chip" onclick="state.cat=\'All\';save();render()">Show All</button></div>':'')+
-'<div class="grid">'+list.map(dishCard).join('')+'</div><div class="credit">Created by Faiz • Goldy Full-Stack Studio</div></div>';
-}else if(state.tab==='cart'){
-const items=cartList();
-body='<div class="app-shell"><div class="section-title">Your Cart <small>'+cartCount()+' items</small></div>'+
-(items.length?items.map(i=>'<div class="card" style="padding:12px;margin-bottom:10px;flex-direction:row;align-items:center"><div style="font-size:30px">'+i.emoji+'</div><div style="flex:1;margin-left:10px"><div class="card-title">'+esc(i.name)+'</div><div class="muted">'+esc(i.rname)+' • ₹'+i.price+'</div></div><div class="qty"><button onclick="setQty(\''+i.id+'\',-1)">−</button><b>'+i.q+'</b><button onclick="setQty(\''+i.id+'\',1)">+</button></div></div>').join('')+
-'<div class="card" style="padding:14px"><div class="row-between"><span>Subtotal</span><b>₹'+subtotal()+'</b></div><div class="row-between" style="margin-top:6px"><span>Delivery</span><b>₹29</b></div>'+
-'<div class="row-between" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--line)"><b>To Pay</b><div class="price">₹'+(subtotal()+29)+'</div></div>'+
-'<button class="btn full" style="margin-top:14px" onclick="checkout()">Proceed to Checkout</button></div>'
-:'<div class="empty"><span class="em">🛒</span>Your cart is empty.<br><button class="pill" style="margin-top:14px" onclick="go(\'home\')">Browse Restaurants</button></div>')+
-'<div class="credit">Created by Faiz • Goldy Full-Stack Studio</div></div>';
-}else if(state.tab==='orders'){
-const steps=['Confirmed','Preparing','Out for delivery','Delivered'];
-body='<div class="app-shell"><div class="section-title">Your Orders <small>'+state.orders.length+' total</small></div>'+
-(state.orders.length?state.orders.map(o=>'<div class="card" style="padding:14px;margin-bottom:12px"><div class="row-between"><b>#'+o.id+'</b><span class="stars">'+o.date+'</span></div>'+
-'<div class="muted" style="margin:6px 0">'+o.items.map(x=>x.q+' × '+esc(x.name)).join(', ')+'</div>'+
-'<div class="banner" style="margin:8px 0">'+steps[o.status]+' • '+esc(o.address)+'</div>'+
-'<div style="display:flex;gap:4px;margin:8px 0">'+steps.map((s,i)=>'<div style="flex:1;height:5px;border-radius:3px;background:'+(i<=o.status?'var(--gold)':'var(--line)')+'"></div>').join('')+'</div>'+
-'<div class="row-between"><div class="price">₹'+o.total+'</div>'+(o.status<3?'<button class="btn" onclick="advanceOrder(\''+o.id+'\')">Simulate Next Step →</button>':'<span class="muted">✅ Delivered</span>')+'</div></div>').join('')
-:'<div class="empty"><span class="em">📦</span>No orders yet.<br><button class="pill" style="margin-top:14px" onclick="go(\'home\')">Order Now</button></div>')+
-'<div class="credit">Created by Faiz • Goldy Full-Stack Studio</div></div>';
-}else{
-body='<div class="app-shell"><div class="profile-head"><div class="avatar">'+esc(state.user[0].toUpperCase())+'</div><div><b>'+esc(state.user)+'</b><div class="muted">Goldy Member • '+state.orders.length+' orders placed</div></div></div>'+
-'<div class="card" style="padding:14px;margin-bottom:10px"><div class="card-title">📍 Delivery Address</div><div class="muted" style="margin:6px 0">'+esc(state.address)+'</div><button class="btn secondary" onclick="setAddress()">Change</button></div>'+
-'<div class="card" style="padding:14px"><div class="card-title">♥ Saved Favourites</div><div class="muted" style="margin:6px 0">'+state.favs.length+' dishes saved</div>'+
-(state.favs.length?'<div class="grid" style="margin-top:10px">'+state.favs.map(id=>allItems().find(x=>x.id===id)).filter(Boolean).map(dishCard).join('')+'</div>':'<div class="muted">Tap ♥ on any dish to save it here.</div>')+'</div>'+
-'<div class="credit">Created by Faiz • Goldy Full-Stack Studio</div></div>';
+        val appJs = """
+let cart = [];
+let activeCategory = "All";
+let appliedCoupon = null;
+
+document.addEventListener("DOMContentLoaded", () => {
+  renderCategories();
+  renderDishes();
+  setupEventListeners();
+});
+
+function renderCategories() {
+  const categories = ["All", ...new Set(MENU_DATA.map(d => d.category))];
+  const container = document.getElementById("categoryTabs");
+  container.innerHTML = categories.map(cat => `
+    <button class="tab-btn ${"$"}{cat === activeCategory ? 'active' : ''}" onclick="selectCategory('${"$"}{cat}')">
+      ${"$"}{cat}
+    </button>
+  `).join("");
 }
-function dishCard(i){return '<div class="card"><div class="thumb" style="--c1:'+(RESTAURANTS.find(r=>r.id===i.rid).c1)+';--c2:'+(RESTAURANTS.find(r=>r.id===i.rid).c2)+'">'+
-(i.veg?'<span class="discount" style="background:#34d399;color:#052e16">VEG</span>':'')+i.emoji+
-'<button class="fav" onclick="event.stopPropagation();toggleFav(\''+i.id+'\')">'+(state.favs.includes(i.id)?'♥':'♡')+'</button></div>'+
-'<div class="card-body" onclick="openItem(\''+i.id+'\')"><div class="row-between"><div class="card-title">'+esc(i.name)+'</div><span class="stars">★ 4.'+(3+i.price%6)+'</span></div>'+
-'<div class="muted">'+esc(i.rname)+' • '+i.rtime+'</div><div class="row-between"><div class="price">₹'+i.price+' <s>₹'+i.mrp+'</s></div><button class="btn" onclick="event.stopPropagation();addToCart(\''+i.id+'\')">ADD +</button></div></div></div>'}
-app.innerHTML=header+body+'<div class="bottomnav">'+
-[['home','🏠','Home'],['search','🔎','Search'],['cart','🛒','Cart'],['orders','📦','Orders'],['profile','👤','Profile']]
-.map(([id,ic,lb])=>'<button class="'+(state.tab===id?'active':'')+'" onclick="go(\''+id+'\')"><span>'+ic+'</span>'+lb+'</button>').join('')+'</div>';
+
+function selectCategory(cat) {
+  activeCategory = cat;
+  renderCategories();
+  renderDishes();
 }
-document.getElementById('q').addEventListener('input',e=>{state.q=e.target.value;save();render();const el=document.getElementById('q');el.focus();el.setSelectionRange(el.value.length,el.value.length)});
-render();
-"""
+
+function renderDishes() {
+  const query = document.getElementById("searchInput").value.toLowerCase();
+  const grid = document.getElementById("dishesGrid");
+  const filtered = MENU_DATA.filter(dish => {
+    const matchesCat = activeCategory === "All" || dish.category === activeCategory;
+    const matchesSearch = dish.name.toLowerCase().includes(query) || dish.desc.toLowerCase().includes(query);
+    return matchesCat && matchesSearch;
+  });
+
+  if (filtered.length === 0) {
+    grid.innerHTML = "<p style='color:#888; grid-column:1/-1; text-align:center;'>No dishes found.</p>";
+    return;
+  }
+
+  grid.innerHTML = filtered.map(dish => `
+    <div class="dish-card">
+      <div class="dish-img">${"$"}{dish.icon}</div>
+      <div class="dish-info">
+        <h4 class="dish-name">${"$"}{dish.name}</h4>
+        <p class="dish-desc">${"$"}{dish.desc}</p>
+        <div class="dish-bottom">
+          <span class="dish-price">₹${"$"}{dish.price}</span>
+          <button class="add-btn" onclick="addToCart(${ " $"}{dish.id})">+ Add</button>
+        </div>
+      </div>
+    </div>
+  `).join("");
+}
+
+function addToCart(id) {
+  const item = MENU_DATA.find(d => d.id === id);
+  const existing = cart.find(c => c.id === id);
+  if (existing) {
+    existing.qty += 1;
+  } else {
+    cart.push({ ...item, qty: 1 });
+  }
+  updateCartUi();
+}
+
+function removeFromCart(id) {
+  const index = cart.findIndex(c => c.id === id);
+  if (index !== -1) {
+    if (cart[index].qty > 1) {
+      cart[index].qty -= 1;
+    } else {
+      cart.splice(index, 1);
+    }
+  }
+  updateCartUi();
+}
+
+function updateCartUi() {
+  const count = cart.reduce((acc, c) => acc + c.qty, 0);
+  document.getElementById("cartCount").textContent = count;
+
+  const list = document.getElementById("cartItemsList");
+  if (cart.length === 0) {
+    list.innerHTML = "<p style='color:#888; text-align:center; padding:20px;'>Your cart is empty.</p>";
+  } else {
+    list.innerHTML = cart.map(item => `
+      <div class="cart-item">
+        <div>
+          <strong>${"$"}{item.name}</strong><br>
+          <small style="color:#aaa;">₹${"$"}{item.price} x ${"$"}{item.qty}</small>
+        </div>
+        <div style="display:flex; gap:6px; align-items:center;">
+          <button class="add-btn" onclick="removeFromCart(${ " $"}{item.id})">-</button>
+          <span>${"$"}{item.qty}</span>
+          <button class="add-btn" onclick="addToCart(${ " $"}{item.id})">+</button>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  const subtotal = cart.reduce((acc, c) => acc + (c.price * c.qty), 0);
+  document.getElementById("subtotalText").textContent = "₹" + subtotal;
+
+  let discount = 0;
+  if (appliedCoupon === "GOLDY50") {
+    discount = Math.min(Math.round(subtotal * 0.5), 150);
+  }
+
+  if (discount > 0) {
+    document.getElementById("discountRow").style.display = "flex";
+    document.getElementById("discountText").textContent = "-₹" + discount;
+  } else {
+    document.getElementById("discountRow").style.display = "none";
+  }
+
+  const total = Math.max(0, subtotal - discount);
+  document.getElementById("totalText").textContent = "₹" + total;
+}
+
+function setupEventListeners() {
+  document.getElementById("searchInput").addEventListener("input", renderDishes);
+  
+  const modal = document.getElementById("cartModal");
+  document.getElementById("openCartBtn").addEventListener("click", () => modal.classList.add("open"));
+  document.getElementById("closeCartBtn").addEventListener("click", () => modal.classList.remove("open"));
+
+  document.getElementById("applyCouponBtn").addEventListener("click", () => {
+    const code = document.getElementById("couponInput").value.trim().toUpperCase();
+    if (code === "GOLDY50") {
+      appliedCoupon = "GOLDY50";
+      alert("🎉 Coupon GOLDY50 applied successfully! Flat 50% discount.");
+    } else {
+      alert("Invalid coupon code. Try GOLDY50.");
+    }
+    updateCartUi();
+  });
+
+  document.getElementById("checkoutBtn").addEventListener("click", () => {
+    if (cart.length === 0) {
+      alert("Please add dishes to your cart first.");
+      return
+    }
+    alert("🎉 Order placed successfully! Live delivery tracking has begun. Estimated time: 24 mins.");
+    cart = [];
+    appliedCoupon = null;
+    modal.classList.remove("open");
+    updateCartUi();
+  });
+}
+""".trimIndent()
+
+        val readme = """
+# $title
+
+Generated with **Goldy Skydive Live IDE** in ultra-speed autonomous mode.
+
+### Features
+- 🚀 Multi-file modular architecture (`index.html`, `styles.css`, `data.js`, `app.js`).
+- 🛒 Full Cart & Order Engine with real-time subtotal, coupon calculation (`GOLDY50`), and checkout.
+- 📱 Responsive design optimized for Android mobile screens and desktop browsers.
+- 🎨 Material 3 + Obsidian Gold aesthetic with glassmorphism.
+""".trimIndent()
+
+        val files = listOf(
+            ProjectFile("index.html", html, "html"),
+            ProjectFile("styles.css", css, "css"),
+            ProjectFile("data.js", dataJs, "javascript"),
+            ProjectFile("app.js", appJs, "javascript"),
+            ProjectFile("README.md", readme, "markdown")
+        )
+
+        // Bundle into self-contained HTML for instant offline WebView rendering
+        val standaloneHtml = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>$title</title>
+  <style>
+  $css
+  </style>
+</head>
+<body>
+  ${html.substringAfter("<body>").substringBefore("</body>").replace("""<script src="data.js"></script>""", "").replace("""<script src="app.js"></script>""", "")}
+  <script>
+  $dataJs
+  $appJs
+  </script>
+</body>
+</html>
+""".trimIndent()
+
+        return GeneratedProject(title, "Full-Stack Restaurant Delivery App", files, standaloneHtml)
+    }
+
+    private fun generateEcommerceProject(prompt: String, stylePreset: String): GeneratedProject {
+        val isFlipkart = prompt.contains("flipkart", ignoreCase = true)
+        val title = if (isFlipkart) "Flipkart Big Billion Store" else "Amazon Prime Marketplace"
+        val brandMain = if (isFlipkart) "Flipkart" else "Amazon"
+        val brandSub = if (isFlipkart) "Plus • Explore" else "Prime • Express"
+        val primaryHex = if (isFlipkart) "#2874F0" else "#131921"
+        val accentHex = if (isFlipkart) "#FFE500" else "#FF9900"
+        val ctaTextHex = "#111827"
+        val heroHeading = if (isFlipkart) "Big Billion Days Live!" else "Great Prime Festival Live!"
+        val heroSub = if (isFlipkart) "Up to 80% OFF • SuperCoins • Open Box Delivery" else "Up to 75% OFF • Free 1-Day Delivery • No-Cost EMI"
+
+        val html = """
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>$title</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav class="nav">
+    <div class="nav-brand">$brandMain <span>$brandSub</span></div>
+    <div class="nav-search">
+      <input type="text" id="searchInput" placeholder="Search phones, laptops, fashion, deals...">
+    </div>
+    <div class="nav-actions">
+      <button class="pill-btn" id="openOrdersBtn">Orders</button>
+      <button class="pill-btn" id="openWishBtn">❤ <span id="wishCount">0</span></button>
+      <button class="cart-btn" id="openCartBtn">Cart (<span id="cartCount">0</span>)</button>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-copy">
+      <div class="sale-badge">⚡ FLASH SALE ENDS IN <span id="countdownTimer">02:14:55</span></div>
+      <h2>$heroHeading</h2>
+      <p>$heroSub</p>
+    </div>
+    <div class="promo-box">Use code <strong>SUPER10</strong> for extra 10% OFF</div>
+  </section>
+
+  <main class="container">
+    <div class="toolbar">
+      <div class="filter-bar" id="categoryTabs"></div>
+      <select id="sortSelect" class="sort-select">
+        <option value="featured">Sort: Featured</option>
+        <option value="low">Price: Low to High</option>
+        <option value="high">Price: High to Low</option>
+        <option value="rating">Top Rated</option>
+      </select>
+    </div>
+    <div class="products-grid" id="productsGrid"></div>
+  </main>
+
+  <div class="modal-backdrop" id="cartModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Your Cart & Checkout</h3>
+        <button class="close-btn" id="closeCartBtn">&times;</button>
+      </div>
+      <div class="cart-items" id="cartItemsList"></div>
+      <div class="cart-footer">
+        <div class="promo-row">
+          <input type="text" id="promoInput" placeholder="Promo code (SUPER10)">
+          <button class="pill-btn" id="applyPromoBtn">Apply</button>
+        </div>
+        <div class="summary-line"><span>Subtotal</span><span id="subtotalText">₹0</span></div>
+        <div class="summary-line discount" id="discountRow" style="display:none;"><span>Promo Discount (10%)</span><span id="discountText">-₹0</span></div>
+        <div class="total-row"><span>Total Payable</span><span id="totalText">₹0</span></div>
+        <button class="checkout-btn" id="checkoutBtn">Place Order Now</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="ordersModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Live Order Tracking</h3>
+        <button class="close-btn" id="closeOrdersBtn">&times;</button>
+      </div>
+      <div class="cart-items" id="ordersList"></div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="detailModal">
+    <div class="modal">
+      <div class="modal-header">
+        <h3 id="detailTitle">Product Details</h3>
+        <button class="close-btn" id="closeDetailBtn">&times;</button>
+      </div>
+      <div class="cart-items" id="detailBody"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
+""".trimIndent()
+
+        val css = """
+* { box-sizing: border-box; margin:0; padding:0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+body { background: #0D1117; color: #F9FAFB; min-height: 100vh; }
+.nav { background: $primaryHex; padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; position: sticky; top: 0; z-index: 20; box-shadow: 0 4px 16px rgba(0,0,0,0.35); }
+.nav-brand { font-size: 20px; font-weight: 900; color: $accentHex; letter-spacing: -0.3px; }
+.nav-brand span { color: #FFF; font-size: 12px; font-weight: 500; opacity: 0.9; display: block; margin-top: -2px; }
+.nav-search { flex: 1; min-width: 180px; }
+.nav-search input { width: 100%; padding: 10px 14px; border-radius: 10px; border: none; background: #FFFFFF; color: #111827; font-size: 13px; outline: none; }
+.nav-actions { display: flex; gap: 8px; align-items: center; }
+.pill-btn { background: rgba(255,255,255,0.16); color: #FFF; border: 1px solid rgba(255,255,255,0.28); padding: 8px 12px; border-radius: 10px; cursor: pointer; font-weight: 600; font-size: 12px; }
+.cart-btn { background: $accentHex; color: $ctaTextHex; font-weight: 800; border: none; padding: 9px 14px; border-radius: 10px; cursor: pointer; font-size: 12px; }
+.hero { background: linear-gradient(135deg, $primaryHex 0%, #111827 72%); padding: 20px 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 2px solid $accentHex; }
+.sale-badge { display: inline-block; background: rgba(0,0,0,0.35); color: $accentHex; font-size: 11px; font-weight: 800; padding: 5px 10px; border-radius: 99px; margin-bottom: 8px; }
+.hero h2 { font-size: 22px; margin-bottom: 4px; }
+.hero p { font-size: 13px; color: rgba(255,255,255,0.88); }
+.promo-box { background: rgba(255,255,255,0.12); border: 1px dashed $accentHex; padding: 10px 14px; border-radius: 12px; font-size: 12px; }
+.container { max-width: 1120px; margin: 16px auto; padding: 0 14px 40px; }
+.toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 16px; }
+.filter-bar { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px; }
+.filter-chip { background: #161B22; color: #CBD5E1; border: 1px solid #30363D; padding: 7px 14px; border-radius: 99px; cursor: pointer; white-space: nowrap; font-size: 12px; font-weight: 600; }
+.filter-chip.active { background: $accentHex; color: $ctaTextHex; border-color: $accentHex; }
+.sort-select { background: #161B22; color: #FFF; border: 1px solid #30363D; padding: 8px 12px; border-radius: 10px; font-size: 12px; }
+.products-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.product-card { background: #161B22; border: 1px solid #30363D; border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; transition: transform 0.18s, border-color 0.18s; }
+.product-card:hover { border-color: $accentHex; transform: translateY(-2px); }
+.product-top { position: relative; height: 132px; background: linear-gradient(145deg, #1E293B, #0F172A); display: flex; align-items: center; justify-content: center; font-size: 52px; cursor: pointer; }
+.discount-tag { position: absolute; top: 10px; left: 10px; background: #10B981; color: #052E16; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 6px; }
+.wish-btn { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,0.55); border: none; color: #FFF; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; font-size: 15px; }
+.wish-btn.saved { color: #FB7185; }
+.product-body { padding: 12px; flex: 1; display: flex; flex-direction: column; gap: 6px; }
+.product-title { font-size: 14px; font-weight: 700; line-height: 1.3; }
+.product-rating { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: #94A3B8; }
+.rate-pill { background: #15803D; color: #FFF; padding: 2px 6px; border-radius: 5px; font-weight: 700; }
+.price-row { display: flex; align-items: baseline; gap: 8px; margin-top: auto; }
+.product-price { font-size: 18px; font-weight: 800; color: $accentHex; }
+.mrp { font-size: 12px; color: #64748B; text-decoration: line-through; }
+.delivery { font-size: 11px; color: #34D399; }
+.btn-row { display: flex; gap: 6px; margin-top: 4px; }
+.buy-btn { flex: 1; background: $accentHex; color: $ctaTextHex; font-weight: 800; border: none; padding: 9px; border-radius: 10px; cursor: pointer; font-size: 12px; }
+.info-btn { background: #21262D; color: #E2E8F0; border: 1px solid #30363D; padding: 9px 10px; border-radius: 10px; cursor: pointer; font-size: 12px; }
+.modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); z-index: 100; align-items: center; justify-content: center; padding: 14px; }
+.modal-backdrop.open { display: flex; }
+.modal { background: #161B22; border: 1px solid #30363D; border-radius: 18px; width: 100%; max-width: 460px; overflow: hidden; }
+.modal-header { padding: 14px 16px; border-bottom: 1px solid #30363D; display: flex; justify-content: space-between; align-items: center; }
+.close-btn { background: none; border: none; color: #94A3B8; font-size: 24px; cursor: pointer; }
+.cart-items { padding: 14px; max-height: 48vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.cart-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #0D1117; padding: 10px; border-radius: 12px; border: 1px solid #21262D; }
+.qty-box { display: flex; align-items: center; gap: 6px; }
+.qty-btn { width: 26px; height: 26px; border-radius: 6px; border: 1px solid #30363D; background: #21262D; color: #FFF; font-weight: 700; cursor: pointer; }
+.cart-footer { padding: 14px; border-top: 1px solid #30363D; background: #0D1117; display: flex; flex-direction: column; gap: 8px; }
+.promo-row { display: flex; gap: 8px; }
+.promo-row input { flex: 1; background: #161B22; border: 1px solid #30363D; color: #FFF; border-radius: 10px; padding: 8px 10px; font-size: 12px; }
+.summary-line, .total-row { display: flex; justify-content: space-between; font-size: 13px; color: #CBD5E1; }
+.summary-line.discount { color: #34D399; }
+.total-row { font-size: 16px; font-weight: 800; color: $accentHex; padding-top: 4px; border-top: 1px solid #21262D; }
+.checkout-btn { width: 100%; background: $accentHex; color: $ctaTextHex; font-weight: 900; border: none; padding: 12px; border-radius: 12px; cursor: pointer; font-size: 14px; }
+.order-card { background: #0D1117; border: 1px solid #30363D; border-radius: 12px; padding: 12px; font-size: 12px; }
+.order-steps { margin-top: 8px; color: #34D399; font-weight: 600; }
+.toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #111827; border: 1px solid $accentHex; color: #FFF; padding: 10px 16px; border-radius: 99px; font-size: 12px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity 0.25s; z-index: 200; }
+.toast.show { opacity: 1; }
+""".trimIndent()
+
+        val dataJs = """
+const PRODUCTS = [
+  { id: 1, name: "Samsung Galaxy S25 Ultra 5G (256GB)", category: "Mobiles", price: 119999, mrp: 134999, rating: 4.8, reviews: 4210, icon: "📱", desc: "Snapdragon 8 Elite, 200MP Quad Tele Camera, Titanium Frame, 5000mAh Battery." },
+  { id: 2, name: "Apple MacBook Air M3 (16GB / 512GB)", category: "Laptops", price: 114900, mrp: 134900, rating: 4.9, reviews: 2890, icon: "💻", desc: "Liquid Retina display, 18-hour battery life, MagSafe charging, whisper-quiet design." },
+  { id: 3, name: "Sony WH-1000XM5 Wireless ANC", category: "Audio", price: 24990, mrp: 34990, rating: 4.8, reviews: 6140, icon: "🎧", desc: "Industry-leading active noise cancellation, 30h battery, multipoint Bluetooth." },
+  { id: 4, name: "PlayStation 5 Slim Digital Edition", category: "Gaming", price: 44990, mrp: 49990, rating: 4.9, reviews: 3120, icon: "🎮", desc: "1TB ultra-high speed SSD, 4K 120Hz ray tracing, DualSense haptic controller." },
+  { id: 5, name: "Titan Edge Titanium Smartwatch", category: "Wearables", price: 8999, mrp: 15999, rating: 4.5, reviews: 1850, icon: "⌚", desc: "AMOLED always-on display, GPS tracking, SpO2 monitor, 10-day battery." },
+  { id: 6, name: "Nike Air Zoom Pegasus Running Shoes", category: "Fashion", price: 5499, mrp: 9995, rating: 4.6, reviews: 2410, icon: "👟", desc: "Breathable mesh upper, responsive dual Air Zoom cushioning for daily runs." },
+  { id: 7, name: "Keychron K2 Mechanical RGB Keyboard", category: "Laptops", price: 6299, mrp: 8999, rating: 4.7, reviews: 980, icon: "⌨️", desc: "Hot-swappable tactile switches, aluminum frame, Mac/Windows/Android support." },
+  { id: 8, name: "Dyson-Class Smart Cordless Vacuum", category: "Home", price: 18499, mrp: 29999, rating: 4.6, reviews: 1120, icon: "🏠", desc: "HEPA filtration, laser dust detection, 60-min fade-free suction power." }
+];
+""".trimIndent()
+
+        val appJs = """
+let cart = [];
+let wishlist = [];
+let orders = [];
+let activeCategory = "All";
+let promoApplied = false;
+let countdownSec = 2 * 3600 + 14 * 60 + 55;
+
+document.addEventListener("DOMContentLoaded", () => {
+  renderCategories();
+  renderProducts();
+  setupEvents();
+  startCountdown();
+});
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(window.__toastTimer);
+  window.__toastTimer = setTimeout(() => t.classList.remove("show"), 2000);
+}
+
+function startCountdown() {
+  setInterval(() => {
+    if (countdownSec <= 0) countdownSec = 7200;
+    countdownSec--;
+    const h = String(Math.floor(countdownSec / 3600)).padStart(2, "0");
+    const m = String(Math.floor((countdownSec % 3600) / 60)).padStart(2, "0");
+    const s = String(countdownSec % 60).padStart(2, "0");
+    const el = document.getElementById("countdownTimer");
+    if (el) el.textContent = h + ":" + m + ":" + s;
+  }, 1000);
+}
+
+function renderCategories() {
+  const cats = ["All", ...new Set(PRODUCTS.map(p => p.category))];
+  document.getElementById("categoryTabs").innerHTML = cats.map(c =>
+    '<button class="filter-chip ' + (c === activeCategory ? 'active' : '') + '" onclick="selectCat(\'' + c + '\')">' + c + '</button>'
+  ).join("");
+}
+
+function selectCat(c) {
+  activeCategory = c;
+  renderCategories();
+  renderProducts();
+}
+
+function renderProducts() {
+  const q = document.getElementById("searchInput").value.toLowerCase();
+  const sort = document.getElementById("sortSelect").value;
+  let filtered = PRODUCTS.filter(p =>
+    (activeCategory === "All" || p.category === activeCategory) &&
+    (p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q))
+  );
+  if (sort === "low") filtered.sort((a, b) => a.price - b.price);
+  else if (sort === "high") filtered.sort((a, b) => b.price - a.price);
+  else if (sort === "rating") filtered.sort((a, b) => b.rating - a.rating);
+
+  document.getElementById("productsGrid").innerHTML = filtered.map(p => {
+    const off = Math.round(((p.mrp - p.price) / p.mrp) * 100);
+    const saved = wishlist.includes(p.id);
+    return '<div class="product-card">' +
+      '<div class="product-top" onclick="openDetail(' + p.id + ')">' +
+        '<span class="discount-tag">' + off + '% OFF</span>' +
+        '<button class="wish-btn ' + (saved ? 'saved' : '') + '" onclick="event.stopPropagation(); toggleWish(' + p.id + ')">' + (saved ? '♥' : '♡') + '</button>' +
+        '<span>' + p.icon + '</span>' +
+      '</div>' +
+      '<div class="product-body">' +
+        '<div class="product-title">' + p.name + '</div>' +
+        '<div class="product-rating"><span class="rate-pill">' + p.rating + ' ★</span> (' + p.reviews.toLocaleString('en-IN') + ')</div>' +
+        '<div class="price-row"><span class="product-price">₹' + p.price.toLocaleString('en-IN') + '</span><span class="mrp">₹' + p.mrp.toLocaleString('en-IN') + '</span></div>' +
+        '<div class="delivery">FREE Tomorrow Delivery</div>' +
+        '<div class="btn-row">' +
+          '<button class="buy-btn" onclick="addToCart(' + p.id + ')">Add to Cart</button>' +
+          '<button class="info-btn" onclick="openDetail(' + p.id + ')">View</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }).join("");
+}
+
+function toggleWish(id) {
+  if (wishlist.includes(id)) {
+    wishlist = wishlist.filter(x => x !== id);
+    showToast("Removed from wishlist");
+  } else {
+    wishlist.push(id);
+    showToast("Saved to wishlist ♥");
+  }
+  document.getElementById("wishCount").textContent = wishlist.length;
+  renderProducts();
+}
+
+function openDetail(id) {
+  const p = PRODUCTS.find(x => x.id === id);
+  if (!p) return;
+  document.getElementById("detailTitle").textContent = p.name;
+  document.getElementById("detailBody").innerHTML =
+    '<div style="text-align:center; font-size:64px; padding:12px 0;">' + p.icon + '</div>' +
+    '<p style="color:#CBD5E1; font-size:13px; line-height:1.5;">' + p.desc + '</p>' +
+    '<div style="font-size:20px; font-weight:800; color:$accentHex;">₹' + p.price.toLocaleString('en-IN') + '</div>' +
+    '<button class="checkout-btn" onclick="addToCart(' + p.id + '); document.getElementById(\'detailModal\').classList.remove(\'open\');">Add to Cart</button>';
+  document.getElementById("detailModal").classList.add("open");
+}
+
+function addToCart(id) {
+  const item = PRODUCTS.find(p => p.id === id);
+  const exist = cart.find(c => c.id === id);
+  if (exist) exist.qty += 1;
+  else cart.push({ ...item, qty: 1 });
+  updateCart();
+  showToast(item.name.split(" ")[0] + " added to cart");
+}
+
+function changeQty(id, delta) {
+  const idx = cart.findIndex(c => c.id === id);
+  if (idx === -1) return;
+  cart[idx].qty += delta;
+  if (cart[idx].qty <= 0) cart.splice(idx, 1);
+  updateCart();
+}
+
+function updateCart() {
+  const count = cart.reduce((a, b) => a + b.qty, 0);
+  document.getElementById("cartCount").textContent = count;
+  const list = document.getElementById("cartItemsList");
+  if (cart.length === 0) {
+    list.innerHTML = "<p style='color:#94A3B8; text-align:center; padding:16px;'>Your cart is empty. Start shopping!</p>";
+  } else {
+    list.innerHTML = cart.map(c =>
+      '<div class="cart-row">' +
+        '<div><div style="font-size:13px; font-weight:700;">' + c.icon + ' ' + c.name + '</div><div style="font-size:12px; color:$accentHex;">₹' + (c.price * c.qty).toLocaleString('en-IN') + '</div></div>' +
+        '<div class="qty-box">' +
+          '<button class="qty-btn" onclick="changeQty(' + c.id + ', -1)">-</button>' +
+          '<span>' + c.qty + '</span>' +
+          '<button class="qty-btn" onclick="changeQty(' + c.id + ', 1)">+</button>' +
+        '</div>' +
+      '</div>'
+    ).join("");
+  }
+  const subtotal = cart.reduce((a, b) => a + (b.price * b.qty), 0);
+  const discount = promoApplied ? Math.round(subtotal * 0.10) : 0;
+  const total = subtotal - discount;
+  document.getElementById("subtotalText").textContent = "₹" + subtotal.toLocaleString('en-IN');
+  document.getElementById("discountRow").style.display = promoApplied && discount > 0 ? "flex" : "none";
+  document.getElementById("discountText").textContent = "-₹" + discount.toLocaleString('en-IN');
+  document.getElementById("totalText").textContent = "₹" + total.toLocaleString('en-IN');
+}
+
+function renderOrders() {
+  const el = document.getElementById("ordersList");
+  if (orders.length === 0) {
+    el.innerHTML = "<p style='color:#94A3B8; text-align:center; padding:16px;'>No active orders yet.</p>";
+    return;
+  }
+  el.innerHTML = orders.map(o =>
+    '<div class="order-card">' +
+      '<strong>Order #' + o.id + '</strong> • ₹' + o.total.toLocaleString('en-IN') +
+      '<div style="color:#94A3B8; margin-top:4px;">' + o.items + ' item(s) • Arriving Tomorrow</div>' +
+      '<div class="order-steps">✓ Confirmed → ✓ Packed → ● Out for Dispatch → ○ Delivered</div>' +
+    '</div>'
+  ).join("");
+}
+
+function setupEvents() {
+  document.getElementById("searchInput").addEventListener("input", renderProducts);
+  document.getElementById("sortSelect").addEventListener("change", renderProducts);
+  const cartM = document.getElementById("cartModal");
+  const ordersM = document.getElementById("ordersModal");
+  const detailM = document.getElementById("detailModal");
+  document.getElementById("openCartBtn").addEventListener("click", () => { updateCart(); cartM.classList.add("open"); });
+  document.getElementById("closeCartBtn").addEventListener("click", () => cartM.classList.remove("open"));
+  document.getElementById("openOrdersBtn").addEventListener("click", () => { renderOrders(); ordersM.classList.add("open"); });
+  document.getElementById("closeOrdersBtn").addEventListener("click", () => ordersM.classList.remove("open"));
+  document.getElementById("closeDetailBtn").addEventListener("click", () => detailM.classList.remove("open"));
+  document.getElementById("openWishBtn").addEventListener("click", () => showToast(wishlist.length + " item(s) saved in wishlist"));
+  document.getElementById("applyPromoBtn").addEventListener("click", () => {
+    const code = document.getElementById("promoInput").value.trim().toUpperCase();
+    if (code === "SUPER10") {
+      promoApplied = true;
+      updateCart();
+      showToast("SUPER10 applied — 10% OFF!");
+    } else {
+      showToast("Try code SUPER10 for 10% off");
+    }
+  });
+  document.getElementById("checkoutBtn").addEventListener("click", () => {
+    if (cart.length === 0) { showToast("Cart is empty!"); return; }
+    const subtotal = cart.reduce((a, b) => a + (b.price * b.qty), 0);
+    const total = promoApplied ? Math.round(subtotal * 0.90) : subtotal;
+    const itemCount = cart.reduce((a, b) => a + b.qty, 0);
+    orders.unshift({ id: Math.floor(100000 + Math.random() * 900000), total, items: itemCount });
+    cart = [];
+    promoApplied = false;
+    cartM.classList.remove("open");
+    updateCart();
+    renderOrders();
+    ordersM.classList.add("open");
+    showToast("Order confirmed!");
+  });
+}
+""".trimIndent()
+
+        val composeAppCode = """
+// Generated by J.A.R.V.I.S. (Goldy AI Manager's App Architect)
+// Android Jetpack Compose Starter for $title
+package com.example.marketplace
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+
+data class MarketplaceProduct(
+    val id: Int,
+    val name: String,
+    val category: String,
+    val priceInr: Int,
+    val rating: Float
+)
+
+@Composable
+fun MarketplaceHomeScreen(products: List<MarketplaceProduct>) {
+    var query by remember { mutableStateOf("") }
+    var cartCount by remember { mutableIntStateOf(0) }
+    val filtered = remember(products, query) {
+        products.filter { it.name.contains(query, ignoreCase = true) }
+    }
+
+    Scaffold(
+        topBar = {
+            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("$brandMain App", style = MaterialTheme.typography.titleLarge)
+                Text("Cart: ${'$'}cartCount", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    ) { padding ->
+        Column(Modifier.padding(padding).padding(horizontal = 16.dp)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Search $brandMain products...") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Spacer(Modifier.height(12.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(filtered, key = { it.id }) { item ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(Modifier.weight(1f)) {
+                                Text(item.name, style = MaterialTheme.typography.titleSmall)
+                                Text("₹${'$'}{item.priceInr} • ★ ${'$'}{item.rating}")
+                            }
+                            Button(onClick = { cartCount++ }) { Text("Add") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+""".trimIndent()
+
+        val files = listOf(
+            ProjectFile("index.html", html, "html"),
+            ProjectFile("styles.css", css, "css"),
+            ProjectFile("data.js", dataJs, "javascript"),
+            ProjectFile("app.js", appJs, "javascript"),
+            ProjectFile("MarketplaceHomeScreen.kt", composeAppCode, "kotlin"),
+            ProjectFile("README.md", "# $title\nBuilt by J.A.R.V.I.S. (managed by Goldy).\nIncludes responsive storefront, Flash Sale timer, wishlist, promo code SUPER10, live order tracking, and Android Jetpack Compose starter code.", "markdown")
+        )
+
+        val standalone = """
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>$title</title><style>$css</style></head>
+<body>
+${html.substringAfter("<body>").substringBefore("</body>").replace("""<script src="data.js"></script>""", "").replace("""<script src="app.js"></script>""", "")}
+<script>$dataJs $appJs</script>
+</body>
+</html>
+""".trimIndent()
 
         return GeneratedProject(
-            name = safeTitle,
-            summary = "Full restaurant discovery + ordering platform: 6 restaurants, 23 dishes, cart, coupons, live order tracking, favourites, address & profile, persisted in localStorage.",
-            domain = "Food Delivery",
-            files = listOf(
-                ProjectFile("index.html", htmlShell(safeTitle, "", "")),
-                ProjectFile("styles.css", sharedBaseCss),
-                ProjectFile("data.js", dataJs),
-                ProjectFile("app.js", appJs),
-                ProjectFile("README.md", "# $safeTitle\n\nGenerated by Goldy Full-Stack Studio for $owner.\n\nOpen `index.html` in any browser or convert to Android APK with Goldy APK Converter.\n\n## Features\n- Restaurant browsing, category chips & live dish search\n- Veg filter, ratings, offers, delivery fee & ETA\n- Dish detail sheet, wishlist, cart quantity controls\n- Coupons: `GOLDY50` (50% off), `FREEDEL` (free delivery)\n- Checkout, address management, order tracking & history\n- Dark/light theme + localStorage persistence\n")
-            )
+            title,
+            if (isFlipkart) "Flipkart-Class Full-Stack E-Commerce Website" else "Amazon-Class Full-Stack App & Storefront",
+            files,
+            standalone
         )
     }
 
-    private fun marketplaceProject(title: String, owner: String): GeneratedProject {
-        val safeTitle = title.replace("\"", "\\\"").take(48)
-        val dataJs = """const PRODUCTS = [
-{id:'p1',name:'Nova Pro 5G Smartphone',cat:'Electronics',price:34999,mrp:49999,rating:4.7,emoji:'📱',c1:'#1e293b',c2:'#0f172a',stock:14,brand:'Nova',seller:'Goldy Retail',specs:'6.7 AMOLED • 256GB • 50MP Camera • 5000mAh',desc:'Flagship performance with a 120Hz display, all-day battery and pro-grade night photography.'},
-{id:'p2',name:'Aero Noise-Cancel Headphones',cat:'Electronics',price:7999,mrp:12999,rating:4.6,emoji:'🎧',c1:'#312e81',c2:'#17153a',stock:31,brand:'Aero',seller:'SoundHub',specs:'40h battery • ANC • Bluetooth 5.4 • Hi-Res Audio',desc:'Immersive active noise cancellation with plush memory-foam earcups.'},
-{id:'p3',name:'Chrono Gold Smartwatch',cat:'Electronics',price:5999,mrp:9999,rating:4.5,emoji:'⌚',c1:'#4a3414',c2:'#1c1408',stock:22,brand:'Chrono',seller:'Goldy Retail',specs:'AMOLED • SpO2 • 100+ sports • 7-day battery',desc:'Health tracking and classic style in a lightweight titanium body.'},
-{id:'p4',name:'UltraBook Air 14 Laptop',cat:'Electronics',price:54999,mrp:72999,rating:4.8,emoji:'💻',c1:'#1f2937',c2:'#0b1220',stock:6,brand:'UltraBook',seller:'TechBazaar',specs:'14 2.8K • 16GB RAM • 512GB SSD • 1.2kg',desc:'Featherlight aluminum chassis built for all-day coding and creation.'},
-{id:'p5',name:'Studio Mechanical Keyboard',cat:'Electronics',price:4499,mrp:6999,rating:4.6,emoji:'⌨️',c1:'#3f3f46',c2:'#18181b',stock:19,brand:'KeyLab',seller:'TechBazaar',specs:'Hot-swap • RGB • Wireless 2.4G/BT • 75% layout',desc:'Tactile pre-lubed switches with a compact aluminium frame.'},
-{id:'p6',name:'Linen Relaxed Shirt',cat:'Fashion',price:1299,mrp:2499,rating:4.4,emoji:'👔',c1:'#3b2f2f',c2:'#1c1616',stock:42,brand:'Aura',seller:'Aura Apparel',specs:'100% Linen • S–XXL • Breathable fit',desc:'Airy, breathable linen tailored for warm Indian summers.'},
-{id:'p7',name:'Street Runner Sneakers',cat:'Fashion',price:2499,mrp:4499,rating:4.5,emoji:'👟',c1:'#1e3a5f',c2:'#0f1d30',stock:27,brand:'Stride',seller:'Stride Store',specs:'Cushioned sole • UK 6–11 • Lightweight mesh',desc:'All-day comfort with responsive foam and a grippy outsole.'},
-{id:'p8',name:'Aviator Polarized Sunglasses',cat:'Fashion',price:1499,mrp:2999,rating:4.3,emoji:'🕶️',c1:'#443018',c2:'#1d140a',stock:35,brand:'Aura',seller:'Aura Apparel',specs:'UV400 • Polarized • Metal frame',desc:'Timeless aviators with glare-cutting polarized lenses.'},
-{id:'p9',name:'Canvas Everyday Backpack',cat:'Fashion',price:1899,mrp:3299,rating:4.6,emoji:'🎒',c1:'#2f3e2f',c2:'#141c14',stock:18,brand:'CarryCo',seller:'CarryCo',specs:'22L • 16" laptop sleeve • Water resistant',desc:'Durable canvas with padded straps and smart organization.'},
-{id:'p10',name:'Ceramic Pour-Over Set',cat:'Home',price:1699,mrp:2799,rating:4.7,emoji:'☕',c1:'#4a2c20',c2:'#1d120d',stock:24,brand:'Hearth',seller:'HomeCraft',specs:'Dripper + carafe + 2 mugs • Hand-glazed',desc:'Brew café-quality coffee at home with a handcrafted ceramic dripper.'},
-{id:'p11',name:'Aroma Diffuser + Oils',cat:'Home',price:1199,mrp:1999,rating:4.4,emoji:'🕯️',c1:'#3b2d4a',c2:'#181322',stock:40,brand:'Hearth',seller:'HomeCraft',specs:'Ultrasonic • 250ml • 3 essential oils',desc:'Ultra-quiet mist diffuser with calming lavender, citrus & sandalwood.'},
-{id:'p12',name:'Smart LED Desk Lamp',cat:'Home',price:1499,mrp:2499,rating:4.5,emoji:'💡',c1:'#3d3a1e',c2:'#1a180d',stock:29,brand:'Lumo',seller:'HomeCraft',specs:'Dimmable • 3 colour modes • USB powered',desc:'Eye-friendly task lighting with adjustable warmth and brightness.'},
-{id:'p13',name:'Yoga Mat + Resistance Kit',cat:'Sports',price:1399,mrp:2299,rating:4.5,emoji:'🧘',c1:'#1d4038',c2:'#0d1f1b',stock:33,brand:'FlexFit',seller:'ActiveLife',specs:'6mm TPE mat • 3 bands • Carry strap',desc:'Non-slip eco-friendly mat with a full home-workout starter kit.'},
-{id:'p14',name:'Insulated Steel Bottle 1L',cat:'Sports',price:899,mrp:1499,rating:4.6,emoji:'🥤',c1:'#1f3a4d',c2:'#0e1c26',stock:60,brand:'FlexFit',seller:'ActiveLife',specs:'24h cold / 12h hot • Leakproof • BPA free',desc:'Double-wall vacuum insulated bottle for gym, office and travel.'},
-{id:'p15',name:'Vitamin C Glow Serum',cat:'Beauty',price:799,mrp:1399,rating:4.4,emoji:'🧴',c1:'#4d2f3a',c2:'#201318',stock:48,brand:'Lumi',seller:'GlowStore',specs:'30ml • 15% Vit C • Hyaluronic acid',desc:'Brightening antioxidant serum for a fresh, even glow.'},
-{id:'p16',name:'Botanical Body Wash',cat:'Beauty',price:549,mrp:999,rating:4.3,emoji:'🧼',c1:'#2b4231',c2:'#122018',stock:72,brand:'Lumi',seller:'GlowStore',specs:'300ml • Sulphate free • Vetiver & rose',desc:'Gentle plant-derived cleanser that leaves skin soft and refreshed.'}
-];
-const CATEGORIES=['All','Electronics','Fashion','Home','Sports','Beauty'];
-"""
+    private fun generateFitnessProject(prompt: String, stylePreset: String): GeneratedProject {
+        val title = "Titan Iron Fitness & Gym"
+        val html = """
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>$title</title><link rel="stylesheet" href="styles.css"></head>
+<body>
+  <div class="hero">
+    <h1>TITAN <span>IRON</span></h1>
+    <p>Elite Strength, Crossfit & High-Performance Coaching</p>
+    <button class="join-btn" onclick="alert('Welcome to Titan Iron! Our trainer will contact you shortly.')">Start 7-Day Free Trial</button>
+  </div>
+  <div class="features">
+    <div class="feat"><h3>🏋️ Heavy Iron Area</h3><p>Olympic barbells, calibrated plates & monolifts</p></div>
+    <div class="feat"><h3>⚡ HIIT & Cardio</h3><p>Curved treadmills, ski ergs & assault bikes</p></div>
+    <div class="feat"><h3>🧘 Recovery Sauna</h3><p>Infrared sauna, cold plunge tubs & physical therapy</p></div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
+""".trimIndent()
 
-        val appJs = """let state=JSON.parse(localStorage.getItem('goldy_mart_state')||'null')||{tab:'home',cart:{},wish:[],orders:[],q:'',cat:'All',sort:'popular',minPrice:0,maxPrice:99999,addr:'Home • Sector 18, Noida',user:'$owner',theme:'dark',admin:false};
-const save=()=>localStorage.setItem('goldy_mart_state',JSON.stringify(state));
-const toast=m=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._x);t._x=setTimeout(()=>t.classList.remove('show'),1900)};
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const cartList=()=>Object.entries(state.cart).map(([id,q])=>({...PRODUCTS.find(p=>p.id===id),q})).filter(p=>p.id);
-const cartCount=()=>cartList().reduce((s,p)=>s+p.q,0);
-const subtotal=()=>cartList().reduce((s,p)=>s+p.price*p.q,0);
-const go=t=>{state.tab=t;save();render();window.scrollTo({top:0,behavior:'smooth'})};
-const openModal=h=>{document.getElementById('modalBody').innerHTML=h;document.getElementById('modal').classList.add('open')};
-const closeModal=()=>document.getElementById('modal').classList.remove('open');
-function addCart(id){const p=PRODUCTS.find(x=>x.id===id);if(!p)return;if(state.cart[id]>=(p.stock||99)){toast('Only '+p.stock+' in stock');return}state.cart[id]=(state.cart[id]||0)+1;save();render();toast('Added to cart')}
-function setQty(id,d){const n=(state.cart[id]||0)+d;if(n<=0)delete state.cart[id];else state.cart[id]=Math.min(n,PRODUCTS.find(p=>p.id===id).stock||99);save();render()}
-function toggleWish(id){const i=state.wish.indexOf(id);if(i<0){state.wish.push(id);toast('Saved to wishlist')}else{state.wish.splice(i,1);toast('Removed')}save();render()}
-function openProduct(id){const p=PRODUCTS.find(x=>x.id===id);if(!p)return;const off=Math.round((1-p.price/p.mrp)*100);
-openModal('<div class="modal-head"><span>'+esc(p.name)+'</span><button onclick="closeModal()">✕</button></div>'+
-'<div class="thumb" style="height:170px;border-radius:16px;background:linear-gradient(135deg,'+p.c1+','+p.c2+')"><span class="discount">'+off+'% OFF</span>'+p.emoji+'</div>'+
-'<div style="margin-top:12px" class="price">₹'+p.price.toLocaleString('en-IN')+' <s>₹'+p.mrp.toLocaleString('en-IN')+'</s></div>'+
-'<div class="muted" style="margin-top:4px">★ '+p.rating+' • '+esc(p.brand)+' • Sold by '+esc(p.seller)+' • '+p.stock+' in stock</div>'+
-'<div class="banner" style="margin:10px 0">'+esc(p.specs)+'</div><p class="muted" style="line-height:1.5">'+esc(p.desc)+'</p>'+
-'<div style="display:flex;gap:8px;margin-top:16px"><button class="btn" style="flex:1" onclick="addCart(\''+p.id+'\');closeModal()">Add to Cart</button>'+
-'<button class="btn secondary" onclick="toggleWish(\''+p.id+'\')">'+(state.wish.includes(p.id)?'♥ Saved':'♡ Wishlist')+'</button></div>')}
-function checkout(){if(!cartList().length){toast('Cart is empty');return}
-openModal('<div class="modal-head"><span>Secure Checkout</span><button onclick="closeModal()">✕</button></div>'+
-'<div class="field"><label>Delivery address</label><input id="addr" value="'+esc(state.addr)+'"></div>'+
-'<div class="field"><label>Payment method</label><select id="pay"><option>UPI (GPay / PhonePe / Paytm)</option><option>Credit / Debit Card</option><option>Net Banking</option><option>Cash on Delivery</option></select></div>'+
-'<div class="field"><label>Promo code (try GOLDY200 or FIRST100)</label><input id="promo" placeholder="Enter code"></div>'+
-'<div class="banner">'+cartCount()+' items • Subtotal ₹'+subtotal().toLocaleString('en-IN')+' • Free delivery</div>'+
-'<button class="btn full" onclick="placeOrder()">Place Order • ₹'+subtotal().toLocaleString('en-IN')+'</button>')}
-function placeOrder(){const code=(document.getElementById('promo')?.value||'').trim().toUpperCase();let disc=0;
-if(code==='GOLDY200'&&subtotal()>=1999)disc=200;else if(code==='FIRST100')disc=100;
-const total=Math.max(0,subtotal()-disc);
-const o={id:'AMZ'+Math.floor(100000+Math.random()*900000),items:cartList().map(p=>({name:p.name,q:p.q,price:p.price})),total,disc,addr:document.getElementById('addr').value||state.addr,pay:document.getElementById('pay').value,date:new Date().toLocaleString(),status:0};
-state.orders.unshift(o);state.cart={};save();closeModal();go('orders');toast('Order confirmed!')}
-function adminAdd(){const n=prompt('New product name:');if(!n)return;const pr=parseInt(prompt('Price (₹):')||'999',10)||999;
-PRODUCTS.unshift({id:'p'+Date.now(),name:n,cat:state.cat==='All'?'Home':state.cat,price:pr,mrp:Math.round(pr*1.4),rating:4.5,emoji:'📦',c1:'#2c2c3a',c2:'#14141d',stock:25,brand:'Goldy',seller:state.user,specs:'New arrival',desc:'Added via Goldy Seller Console.'});save();render();toast('Product published to storefront')}
-function productCard(p){const off=Math.round((1-p.price/p.mrp)*100);return '<div class="card"><div class="thumb" style="--c1:'+p.c1+';--c2:'+p.c2+'"><span class="discount">'+off+'% OFF</span>'+p.emoji+
-'<button class="fav" onclick="event.stopPropagation();toggleWish(\''+p.id+'\')">'+(state.wish.includes(p.id)?'♥':'♡')+'</button></div>'+
-'<div class="card-body" onclick="openProduct(\''+p.id+'\')"><div class="card-title">'+esc(p.name)+'</div>'+
-'<div class="stars">★ '+p.rating+' <span class="muted">('+(120+p.price%900)+')</span></div>'+
-'<div class="price">₹'+p.price.toLocaleString('en-IN')+' <s>₹'+p.mrp.toLocaleString('en-IN')+'</s></div>'+
-'<button class="btn full" style="margin-top:auto" onclick="event.stopPropagation();addCart(\''+p.id+'\')">Add to Cart</button></div></div>'}
-function filtered(){let list=PRODUCTS.filter(p=>(state.cat==='All'||p.cat===state.cat)&&(!state.q||(p.name+p.specs+p.brand+p.cat).toLowerCase().includes(state.q.toLowerCase()))&&p.price>=state.minPrice&&p.price<=state.maxPrice);
-if(state.sort==='low')list.sort((a,b)=>a.price-b.price);else if(state.sort==='high')list.sort((a,b)=>b.price-a.price);else if(state.sort==='rating')list.sort((a,b)=>b.rating-a.rating);
-return list}
-function render(){document.body.className=state.theme==='light'?'light':'';
-const app=document.getElementById('app');
-const header='<div class="topbar"><div class="topbar-in"><div class="brand">📦 <b>$safeTitle</b></div>'+
-'<div class="search"><span>🔍</span><input id="q" placeholder="Search products, brands..." value="'+esc(state.q)+'"></div>'+
-'<button class="icon-btn" onclick="state.theme=state.theme===\'dark\'?\'light\':\'dark\';save();render()">'+(state.theme==='dark'?'☀️':'🌙')+'</button>'+
-'<button class="icon-btn" onclick="go(\'cart\')">🛒<span class="badge-count">'+cartCount()+'</span></button></div></div>';
-let body='';
-if(state.tab==='home'){
-const list=filtered();
-body='<div class="app-shell"><div class="hero"><div class="muted" style="color:var(--gold);font-weight:800">DELIVERING TO '+esc(state.addr.split('•')[0].trim().toUpperCase())+'</div>'+
-'<h1>Everything you want. Delivered fast.</h1><p>Millions of products, verified sellers, easy returns & secure checkout — built as a real full-stack storefront.</p>'+
-'<div class="cta"><button class="pill" onclick="go(\'catalog\')">Shop Now</button><button class="pill ghost" onclick="toggleAdmin()">'+(state.admin?'👤 Exit Seller Mode':'🏪 Seller Console')+'</button></div></div>'+
-'<div class="section-title">Shop by category</div><div class="chips">'+CATEGORIES.map(c=>'<button class="chip '+(state.cat===c?'active':'')+'" onclick="state.cat=\''+c+'\';state.tab=\'catalog\';save();render()">'+c+'</button>').join('')+'</div>'+
-'<div class="section-title">Deals of the day <small>Up to 45% off</small></div><div class="grid">'+PRODUCTS.filter(p=>p.mrp-p.price>1500).slice(0,6).map(productCard).join('')+'</div>'+
-'<div class="section-title">Trending picks</div><div class="grid">'+list.slice(0,8).map(productCard).join('')+'</div>'+
-'<div class="credit">Created by Faiz • Goldy Full-Stack Studio</div></div>';
-}else if(state.tab==='catalog'){
-const list=filtered();
-body='<div class="app-shell"><div class="section-title">'+esc(state.cat)+' <small>'+list.length+' products</small></div>'+
-'<div class="chips">'+CATEGORIES.map(c=>'<button class="chip '+(state.cat===c?'active':'')+'" onclick="state.cat=\''+c+'\';save();render()">'+c+'</button>').join('')+'</div>'+
-'<div class="row-between" style="margin:12px 0"><span class="muted">Sort by</span><select style="background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:6px" onchange="state.sort=this.value;save();render()">'+
-[['popular','Popularity'],['low','Price: Low to High'],['high','Price: High to Low'],['rating','Top Rated']].map(([v,l])=>'<option value="'+v+'" '+(state.sort===v?'selected':'')+'>'+l+'</option>').join('')+'</select></div>'+
-(state.admin?'<div class="banner">🏪 Seller Console active — <button class="btn" onclick="adminAdd()">+ Publish Product</button></div>':'')+
-'<div class="grid">'+list.map(productCard).join('')+'</div><div class="credit">Created by Faiz • Goldy Full-Stack Studio</div></div>';
-}else if(state.tab==='cart'){
-const items=cartList();
-body='<div class="app-shell"><div class="section-title">Shopping Cart <small>'+cartCount()+' items</small></div>'+
-(items.length?items.map(p=>'<div class="card" style="padding:12px;margin-bottom:10px;flex-direction:row;align-items:center"><div style="font-size:30px">'+p.emoji+'</div><div style="flex:1;margin-left:10px"><div class="card-title">'+esc(p.name)+'</div><div class="muted">₹'+p.price.toLocaleString('en-IN')+' each</div></div><div class="qty"><button onclick="setQty(\''+p.id+'\',-1)">−</button><b>'+p.q+'</b><button onclick="setQty(\''+p.id+'\',1)">+</button></div></div>').join('')+
-'<div class="card" style="padding:14px"><div class="row-between"><span>Subtotal</span><b>₹'+subtotal().toLocaleString('en-IN')+'</b></div><div class="row-between" style="margin-top:6px"><span>Delivery</span><b style="color:var(--green)">FREE</b></div>'+
-'<button class="btn full" style="margin-top:14px" onclick="checkout()">Buy Now</button></div>'
-:'<div class="empty"><span class="em">🛒</span>Your cart is empty.<br><button class="pill" style="margin-top:14px" onclick="go(\'catalog\')">Start Shopping</button></div>')+
-'<div class="credit">Created by Faiz • Goldy Full-Stack Studio</div></div>';
-}else if(state.tab==='orders'){
-body='<div class="app-shell"><div class="section-title">Your Orders <small>'+state.orders.length+'</small></div>'+
-(state.orders.length?state.orders.map(o=>'<div class="card" style="padding:14px;margin-bottom:12px"><div class="row-between"><b>#'+o.id+'</b><span class="muted">'+o.date+'</span></div>'+
-'<div class="muted" style="margin:6px 0">'+o.items.map(x=>x.q+' × '+esc(x.name)).join(', ')+'</div>'+
-'<div class="banner">'+['Order Placed','Packed','Shipped','Delivered'][o.status]+' • '+esc(o.addr)+'</div>'+
-'<div class="row-between"><div class="price">₹'+o.total.toLocaleString('en-IN')+'</div>'+(o.disc?'<span class="muted">Saved ₹'+o.disc+'</span>':'')+'</div></div>').join('')
-:'<div class="empty"><span class="em">📦</span>No orders yet.</div>')+
-'<div class="credit">Created by Faiz • Goldy Full-Stack Studio</div></div>';
-}else{
-body='<div class="app-shell"><div class="profile-head"><div class="avatar">'+esc(state.user[0].toUpperCase())+'</div><div><b>'+esc(state.user)+'</b><div class="muted">Prime Member • '+state.orders.length+' orders</div></div></div>'+
-'<div class="card" style="padding:14px;margin-bottom:10px"><div class="card-title">♥ Wishlist <span class="muted">('+state.wish.length+')</span></div>'+
-(state.wish.length?'<div class="grid" style="margin-top:10px">'+state.wish.map(id=>PRODUCTS.find(p=>p.id===id)).filter(Boolean).map(productCard).join('')+'</div>':'<div class="muted" style="margin-top:6px">Tap ♡ on any product to save it.</div>')+'</div>'+
-'<div class="card" style="padding:14px"><div class="card-title">📍 Delivery Address</div><div class="muted" style="margin:6px 0">'+esc(state.addr)+'</div>'+
-'<button class="btn secondary" onclick="const a=prompt(\'New address:\',state.addr);if(a){state.addr=a;save();render()}">Edit Address</button></div>'+
-'<div class="credit">Created by Faiz • Goldy Full-Stack Studio</div></div>';
-}
-function toggleAdmin(){state.admin=!state.admin;save();go(state.admin?'catalog':'home');toast(state.admin?'Seller Console ON':'Seller Console OFF')}
-app.innerHTML=header+body+'<div class="bottomnav">'+
-[['home','🏠','Home'],['catalog','🛍️','Shop'],['cart','🛒','Cart'],['orders','📦','Orders'],['profile','👤','Profile']]
-.map(([id,ic,lb])=>'<button class="'+(state.tab===id?'active':'')+'" onclick="go(\''+id+'\')"><span>'+ic+'</span>'+lb+'</button>').join('')+'</div>';
-}
-document.getElementById('q').addEventListener('input',e=>{state.q=e.target.value;save();render();const el=document.getElementById('q');el.focus();el.setSelectionRange(el.value.length,el.value.length)});
-render();
-"""
+        val css = """
+* { box-sizing: border-box; margin:0; padding:0; font-family: -apple-system, sans-serif; }
+body { background: #0A0A0A; color: #FFF; }
+.hero { padding: 60px 20px; text-align: center; background: radial-gradient(circle at center, #261E05, #0A0A0A); border-bottom: 2px solid #D4AF37; }
+.hero h1 { font-size: 38px; color: #D4AF37; letter-spacing: 2px; }
+.hero h1 span { color: #FFF; }
+.hero p { color: #AAA; margin: 12px 0 24px; font-size: 16px; }
+.join-btn { background: #D4AF37; color: #000; font-weight: 800; border: none; padding: 14px 28px; border-radius: 30px; font-size: 16px; cursor: pointer; }
+.features { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; max-width: 1000px; margin: 40px auto; padding: 0 16px; }
+.feat { background: #141414; border: 1px solid #282828; border-radius: 14px; padding: 24px; }
+.feat h3 { color: #D4AF37; margin-bottom: 8px; }
+.feat p { color: #888; font-size: 14px; }
+""".trimIndent()
 
-        return GeneratedProject(
-            name = safeTitle,
-            summary = "Full e-commerce marketplace: 16 products across 5 categories, search/filter/sort, product detail, wishlist, cart, coupons, checkout, order history, seller console & persisted state.",
-            domain = "E-Commerce Marketplace",
-            files = listOf(
-                ProjectFile("index.html", htmlShell(safeTitle, "", "")),
-                ProjectFile("styles.css", sharedBaseCss),
-                ProjectFile("data.js", dataJs),
-                ProjectFile("app.js", appJs),
-                ProjectFile("README.md", "# $safeTitle\n\nGenerated by Goldy Full-Stack Studio for $owner.\n\n## Features\n- 16-product catalogue across Electronics, Fashion, Home, Sports, Beauty\n- Live search, category chips, price & rating sorting\n- Product detail modal with specs, offers, stock & seller\n- Wishlist, cart quantity controls, secure checkout\n- Promo codes: `GOLDY200` (₹200 off over ₹1999), `FIRST100` (₹100 off)\n- Order history, seller console to publish products, dark/light theme\n- All state persisted in localStorage; zero external dependencies\n")
-            )
+        val appJs = "// Titan Iron Gym App\nconsole.log('Titan Iron Gym loaded');"
+
+        val files = listOf(
+            ProjectFile("index.html", html, "html"),
+            ProjectFile("styles.css", css, "css"),
+            ProjectFile("app.js", appJs, "javascript"),
+            ProjectFile("README.md", "# Titan Iron Gym\nHigh performance landing page.", "markdown")
         )
+        val standalone = "<!DOCTYPE html><html><head><style>$css</style></head><body>${html.substringAfter("<body>").substringBefore("</body>").replace("""<script src="app.js"></script>""", "")}<script>$appJs</script></body></html>"
+        return GeneratedProject(title, "Gym & Fitness Showcase", files, standalone)
     }
 
-    private fun genericProject(idea: String, owner: String): GeneratedProject {
-        val safeIdea = idea.replace("\"", "\\\"").take(60)
-        val dataJs = """const ITEMS = [
-{id:'i1',name:'Aurora Starter Kit',cat:'Featured',price:1499,tag:'Bestseller',emoji:'✨',c1:'#2a2440',c2:'#14111f',desc:'Curated essentials designed to get you started quickly.'},
-{id:'i2',name:'Quantum Pro Bundle',cat:'Premium',price:3499,tag:'New',emoji:'🚀',c1:'#3d2a16',c2:'#191108',desc:'Advanced toolkit with everything you need to level up.'},
-{id:'i3',name:'Nova Everyday Pack',cat:'Essentials',price:899,tag:'20% OFF',emoji:'🎒',c1:'#1d3a36',c2:'#0d1c1a',desc:'Lightweight, practical and built for daily use.'},
-{id:'i4',name:'Lumen Studio Set',cat:'Creative',price:2199,tag:'Top Rated',emoji:'🎨',c1:'#3b2130',c2:'#1a0e16',desc:'Everything for a polished creative workflow.'},
-{id:'i5',name:'Vertex Mini Edition',cat:'Featured',price:1199,tag:'Limited',emoji:'💎',c1:'#1c2d44',c2:'#0c1522',desc:'Compact, refined and ready to go anywhere.'},
-{id:'i6',name:'Horizon Complete Suite',cat:'Premium',price:4999,tag:'Best Value',emoji:'🌟',c1:'#383018',c2:'#17130a',desc:'The full experience with priority support and extras.'}
-];
-const CATEGORIES=['All','Featured','Premium','Essentials','Creative'];
-"""
+    private fun generateDynamicPortfolioProject(prompt: String, stylePreset: String): GeneratedProject {
+        val title = prompt.ifBlank { "Modern Developer Portfolio" }
+        val html = """
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>$title</title><link rel="stylesheet" href="styles.css"></head>
+<body>
+  <div class="card">
+    <div class="avatar">⚡</div>
+    <h2>$title</h2>
+    <p>Crafting high-speed web apps, AI systems & sleek digital experiences.</p>
+    <div class="tags">
+      <span>AI Engineering</span><span>Kotlin</span><span>Full-Stack</span><span>Fast Delivery</span>
+    </div>
+    <button class="cta" onclick="alert('Contact form request sent!')">Get In Touch</button>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
+""".trimIndent()
 
-        val appJs = """let state=JSON.parse(localStorage.getItem('goldy_app_state')||'null')||{tab:'home',items:ITEMS.slice(),cart:{},q:'',cat:'All',theme:'dark',user:'$owner'};
-const save=()=>localStorage.setItem('goldy_app_state',JSON.stringify(state));
-const toast=m=>{const t=document.getElementById('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._x);t._x=setTimeout(()=>t.classList.remove('show'),1800)};
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const go=t=>{state.tab=t;save();render()};
-const openModal=h=>{document.getElementById('modalBody').innerHTML=h;document.getElementById('modal').classList.add('open')};
-const closeModal=()=>document.getElementById('modal').classList.remove('open');
-function addItem(){openModal('<div class="modal-head"><span>Add New Entry</span><button onclick="closeModal()">✕</button></div>'+
-'<div class="field"><label>Name</label><input id="nName"></div><div class="field"><label>Category</label><select id="nCat">'+CATEGORIES.slice(1).map(c=>'<option>'+c+'</option>').join('')+'</select></div>'+
-'<div class="field"><label>Price (₹)</label><input id="nPrice" type="number" value="999"></div>'+
-'<button class="btn full" onclick="const n=document.getElementById(\'nName\').value.trim();if(!n){toast(\'Enter a name\');return}state.items.unshift({id:\'i\'+Date.now(),name:n,cat:document.getElementById(\'nCat\').value,price:parseInt(document.getElementById(\'nPrice\').value)||999,tag:\'Custom\',emoji:\'✦\',c1:\'#2b2b3d\',c2:\'#141420\',desc:\'Created by \'+state.user});save();closeModal();render();toast(\'Added\')">Save Entry</button>')}
-function addCart(id){state.cart[id]=(state.cart[id]||0)+1;save();render();toast('Added to cart')}
-function render(){document.body.className=state.theme==='light'?'light':'';
-const q=state.q.toLowerCase();const list=state.items.filter(i=>(state.cat==='All'||i.cat===state.cat)&&(!q||(i.name+i.desc+i.cat).toLowerCase().includes(q)));
-const total=Object.entries(state.cart).reduce((s,[id,q])=>s+(state.items.find(i=>i.id===id)?.price||0)*q,0);
-const count=Object.values(state.cart).reduce((a,b)=>a+b,0);
-document.getElementById('app').innerHTML='<div class="topbar"><div class="topbar-in"><div class="brand">✨ <b>'+esc('$safeIdea')+'</b></div>'+
-'<div class="search"><span>🔍</span><input id="q" placeholder="Search..." value="'+esc(state.q)+'"></div>'+
-'<button class="icon-btn" onclick="state.theme=state.theme===\'dark\'?\'light\':\'dark\';save();render()">'+(state.theme==='dark'?'☀️':'🌙')+'</button>'+
-'<button class="icon-btn" onclick="go(\'cart\')">🛒<span class="badge-count">'+count+'</span></button></div></div>'+
-'<div class="app-shell">'+(state.tab==='home'?'<div class="hero"><div class="muted" style="color:var(--gold);font-weight:800">BUILT FOR '+esc(state.user.toUpperCase())+'</div><h1>'+esc('$safeIdea')+'</h1><p>A complete offline-ready app with real state, search, CRUD and checkout — generated by Goldy Full-Stack Studio.</p><div class="cta"><button class="pill" onclick="go(\'catalog\')">Explore</button><button class="pill ghost" onclick="addItem()">+ Add Entry</button></div></div>':'')+
-'<div class="section-title">'+(state.tab==='cart'?'Your Cart':state.tab==='home'?'Featured':esc(state.cat))+' <small>'+list.length+' items</small></div>'+
-(state.tab==='home'?'<div class="chips">'+CATEGORIES.map(c=>'<button class="chip '+(state.cat===c?'active':'')+'" onclick="state.cat=\''+c+'\';save();render()">'+c+'</button>').join('')+'</div>':'')+
-(state.tab==='cart'?(count?'<div class="card" style="padding:14px">'+Object.entries(state.cart).map(([id,q])=>{const i=state.items.find(x=>x.id===id);return i?'<div class="list-row"><span style="font-size:24px">'+i.emoji+'</span><div style="flex:1"><b>'+esc(i.name)+'</b><div class="muted">₹'+i.price+' × '+q+'</div></div><div class="qty"><button onclick="if((state.cart[\''+id+'\']||0)>1)state.cart[\''+id+'\']--;else delete state.cart[\''+id+'\'];save();render()">−</button><b>'+q+'</b><button onclick="state.cart[\''+id+'\']++;save();render()">+</button></div></div>':''}).join('')+'<div class="row-between" style="margin-top:12px"><b>Total</b><div class="price">₹'+total+'</div></div><button class="btn full" style="margin-top:12px" onclick="state.cart={};save();render();toast(\'Order placed!\')">Checkout</button></div>':'<div class="empty"><span class="em">🛒</span>Cart is empty.</div>')
-:'<div class="grid">'+list.map(i=>'<div class="card"><div class="thumb" style="--c1:'+i.c1+';--c2:'+i.c2+'"><span class="discount">'+esc(i.tag)+'</span>'+i.emoji+'</div><div class="card-body"><div class="card-title">'+esc(i.name)+'</div><div class="muted">'+esc(i.desc)+'</div><div class="row-between"><div class="price">₹'+i.price+'</div><button class="btn" onclick="addCart(\''+i.id+'\')">ADD +</button></div></div></div>').join('')+'</div>')+
-'<div class="credit">Created by Faiz • Goldy Full-Stack Studio</div></div>'+
-'<div class="bottomnav">'+[['home','🏠','Home'],['catalog','📋','Browse'],['cart','🛒','Cart']].map(([id,ic,lb])=>'<button class="'+(state.tab===id?'active':'')+'" onclick="go(\''+id+'\')"><span>'+ic+'</span>'+lb+'</button>').join('')+'</div>';
-}
-document.getElementById('q').addEventListener('input',e=>{state.q=e.target.value;save();render();const el=document.getElementById('q');el.focus();el.setSelectionRange(el.value.length,el.value.length)});
-render();
-"""
+        val css = """
+* { box-sizing: border-box; margin:0; padding:0; font-family: -apple-system, sans-serif; }
+body { background: #0D0F14; color: #FFF; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; }
+.card { background: #141824; border: 1px solid #232A3E; border-radius: 20px; padding: 36px 28px; max-width: 440px; text-align: center; }
+.avatar { font-size: 40px; width: 72px; height: 72px; background: #1F2538; border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; border: 2px solid #D4AF37; }
+h2 { color: #D4AF37; margin-bottom: 10px; }
+p { color: #9CA3AF; font-size: 14px; margin-bottom: 20px; line-height: 1.5; }
+.tags { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 24px; }
+.tags span { background: #1E253A; color: #D4AF37; font-size: 12px; padding: 4px 12px; border-radius: 12px; }
+.cta { background: #D4AF37; color: #000; font-weight: 700; border: none; padding: 12px 28px; border-radius: 12px; cursor: pointer; width: 100%; }
+""".trimIndent()
 
-        return GeneratedProject(
-            name = safeIdea,
-            summary = "Multi-file starter app with 6 domain entries, CRUD add flow, live search, category filters, cart/checkout, dark-light theme & localStorage persistence.",
-            domain = "General App",
-            files = listOf(
-                ProjectFile("index.html", htmlShell(safeIdea, "", "")),
-                ProjectFile("styles.css", sharedBaseCss),
-                ProjectFile("data.js", dataJs),
-                ProjectFile("app.js", appJs),
-                ProjectFile("README.md", "# $safeIdea\n\nGenerated by Goldy Full-Stack Studio for $owner.\n\nOpen `index.html` or convert to APK inside Goldy. Zero external dependencies.\n")
-            )
+        val appJs = "console.log('Portfolio initialized');"
+        val files = listOf(
+            ProjectFile("index.html", html, "html"),
+            ProjectFile("styles.css", css, "css"),
+            ProjectFile("app.js", appJs, "javascript"),
+            ProjectFile("README.md", "# $title\nGenerated with Goldy Skydive IDE.", "markdown")
         )
+        val standalone = "<!DOCTYPE html><html><head><style>$css</style></head><body>${html.substringAfter("<body>").substringBefore("</body>").replace("""<script src="app.js"></script>""", "")}<script>$appJs</script></body></html>"
+        return GeneratedProject(title, "Modern Portfolio Project", files, standalone)
     }
 
     /**
-     * Asks Gemini to generate a real multi-file project for ANY idea using
-     * robust file markers (avoids fragile JSON escaping of HTML/JS).
+     * Packages the project files into a standard .zip archive in the app's cache directory.
      */
-    suspend fun generateWithGemini(
-        prompt: String,
-        userName: String,
-        rest: GeminiApiKeyService,
-        onProgress: ((String) -> Unit)? = null
-    ): GeneratedProject? {
-        val system = """
-            You are Goldy Full-Stack Studio, a senior product engineer + UI designer.
-            Build a COMPLETE, PRODUCTION-QUALITY, multi-file web application that runs offline in an Android WebView.
-            Output ONLY file blocks in this exact format (no markdown fences, no commentary):
-
-            <<<FILE: index.html>>>
-            ...complete HTML with <!--GOLDY_CSS--> and <!--GOLDY_JS--> placeholders where styles.css and app.js get bundled...
-            <<<END_FILE>>>
-            <<<FILE: styles.css>>>
-            ...complete polished CSS using CSS variables, dark theme with gold #f5c542 accent, responsive mobile-first layout...
-            <<<END_FILE>>>
-            <<<FILE: data.js>>>
-            ...realistic domain dataset: 8-20 concrete records with names, prices, ratings, categories, descriptions, emoji/icon, colors...
-            <<<END_FILE>>>
-            <<<FILE: app.js>>>
-            ...complete vanilla JS app: real navigation, search, filters, CRUD, cart/orders or domain workflow, toast feedback, localStorage persistence, document.getElementById('q') live search listener, render() at end...
-            <<<END_FILE>>>
-            <<<FILE: README.md>>>
-            ...features list and usage...
-            <<<END_FILE>>>
-
-            HARD RULES:
-            - NEVER use external URLs, CDNs, fonts, images or libraries. Everything offline & self-contained.
-            - NEVER use alert(), prompt() or TODO placeholders. Use custom in-app modals/forms.
-            - NEVER use JS template literals with ${'$'}{...}; use string concatenation instead.
-            - Make EVERY button work. Persist state in localStorage.
-            - 5 files minimum: index.html, styles.css, data.js, app.js, README.md.
-            - Tailor all copy, data and UI specifically to the user's idea.
-            - Include a subtle "Created by Faiz • Goldy" footer credit.
-        """.trimIndent()
-
-        onProgress?.invoke("Architecting full-stack project with Gemini...")
-        val result = rest.generateText(
-            systemInstruction = system,
-            prompt = "Build a complete, high-quality app for ${userName}: $prompt",
-            primaryModel = "gemini-4-hydrogen",
-            fallbackModel = "gemini-3.5-flash-lite",
-            primaryLevel = "LOW",
-            fallbackLevel = "MINIMAL",
-            maxOutputTokens = 16384,
-            timeoutMs = 95_000L,
-            onPartial = { partial ->
-                val count = Regex("<<<FILE:").findAll(partial).count()
-                onProgress?.invoke("Writing files ($count/5)...")
-            }
-        )
-        if (result.isFailure) {
-            Log.w(TAG, "Gemini project generation failed", result.exceptionOrNull())
-            return null
-        }
-        val regex = Regex("<<<FILE:\\s*([^>]+)>>>\\s*([\\s\\S]*?)\\s*<<<END_FILE>>>")
-        val files = regex.findAll(result.getOrThrow()).map { m ->
-            val rawPath = m.groupValues[1].trim().trim('/')
-            val path = if (rawPath.contains('/')) rawPath.substringAfterLast('/') else rawPath
-            val body = m.groupValues[2]
-                .removePrefix("```html").removePrefix("```css").removePrefix("```javascript")
-                .removePrefix("```js").removePrefix("```").removeSuffix("```").trim()
-            ProjectFile(path, body)
-        }.toList()
-        if (files.size < 3 || files.none { it.path == "index.html" }) return null
-        val complete = files.toMutableList()
-        listOf("index.html", "styles.css", "data.js", "app.js").forEach { required ->
-            if (complete.none { it.path == required }) {
-                val fallback = generate(prompt, userName).files.firstOrNull { it.path == required }
-                if (fallback != null) complete.add(fallback)
-            }
-        }
-        return GeneratedProject(
-            name = prompt.trim().take(48),
-            summary = "AI-architected multi-file project (${complete.size} files) generated by Gemini for: $prompt",
-            files = complete,
-            domain = "Gemini Full-Stack",
-            source = "GEMINI"
-        )
-    }
-
     fun writeProjectZip(context: Context, project: GeneratedProject): File {
-        val safe = project.name.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(32).ifBlank { "goldy_project" }
-        // cacheDir/exports is exposed via FileProvider (file_paths.xml) for sharing.
-        val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val out = File(dir, "Goldy_${safe}_${System.currentTimeMillis()}.zip")
-        ZipOutputStream(FileOutputStream(out)).use { zip ->
-            project.files.forEach { f ->
-                zip.putNextEntry(ZipEntry("${safe}/${f.path}"))
-                zip.write(f.content.toByteArray(Charsets.UTF_8))
-                zip.closeEntry()
+        val exportsDir = File(context.cacheDir, "exports").apply { mkdirs() }
+        val safeName = project.title.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24)
+        val zipFile = File(exportsDir, "${safeName}_project.zip")
+
+        ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+            project.files.forEach { file ->
+                val entry = ZipEntry(file.path)
+                zos.putNextEntry(entry)
+                zos.write(file.content.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
             }
-            zip.putNextEntry(ZipEntry("${safe}/README.md"))
-            zip.write((project.summary + "\n\nBuilt by Goldy · Created by Faiz\n").toByteArray(Charsets.UTF_8))
-            zip.closeEntry()
         }
-        return out
+        return zipFile
     }
 }

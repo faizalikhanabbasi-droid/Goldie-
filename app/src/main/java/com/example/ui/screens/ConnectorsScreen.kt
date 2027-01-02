@@ -3,6 +3,8 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.ConnectorDescriptor
 import com.example.data.ConnectorId
 import com.example.data.LaunchableApp
@@ -243,6 +246,97 @@ fun ConnectorsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+
+                    // Smart Connect Quick Actions Toolbar
+                    Text(
+                        text = "SMART QUICK ACTIONS",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = GoldAccent,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 6.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val isTorchActive = connectors.firstOrNull { it.id == ConnectorId.FLASHLIGHT }?.statusBadge == "ON"
+                        Button(
+                            onClick = { onRunConnector(ConnectorId.FLASHLIGHT) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (isTorchActive) GoldAccent else MaterialTheme.colorScheme.surface,
+                                contentColor = if (isTorchActive) PureBlack else MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier.testTag("quick_action_torch")
+                        ) {
+                            Icon(Icons.Default.FlashlightOn, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isTorchActive) "Torch ON" else "Torch", fontSize = 12.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = { onRunConnector(ConnectorId.WIFI_SETTINGS) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("quick_action_wifi")
+                        ) {
+                            Icon(Icons.Default.Wifi, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Wi-Fi", fontSize = 12.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = { onRunConnector(ConnectorId.BLUETOOTH_SETTINGS) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("quick_action_bluetooth")
+                        ) {
+                            Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Bluetooth", fontSize = 12.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = { onRunConnector(ConnectorId.CAMERA) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("quick_action_camera")
+                        ) {
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Camera", fontSize = 12.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = { onRunConnector(ConnectorId.ALARMS) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("quick_action_alarm")
+                        ) {
+                            Icon(Icons.Default.Alarm, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Alarm", fontSize = 12.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = { onRunConnector(ConnectorId.MAPS) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("quick_action_maps")
+                        ) {
+                            Icon(Icons.Default.Map, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Maps", fontSize = 12.sp)
+                        }
+
+                        OutlinedButton(
+                            onClick = { onRunConnector(ConnectorId.YOUTUBE) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.testTag("quick_action_youtube")
+                        ) {
+                            Icon(Icons.Default.SmartDisplay, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("YouTube", fontSize = 12.sp)
                         }
                     }
                 }

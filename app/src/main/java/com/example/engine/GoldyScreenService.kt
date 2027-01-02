@@ -198,36 +198,60 @@ class GoldyScreenService : AccessibilityService() {
         }
     }
 
-    suspend fun captureScreenshotBitmap(): Bitmap? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
-        return suspendCancellableCoroutine { cont ->
-            takeScreenshot(
-                Display.DEFAULT_DISPLAY,
-                mainExecutor,
-                object : TakeScreenshotCallback {
-                    override fun onSuccess(screenshot: ScreenshotResult) {
-                        val bmp = runCatching {
-                            val hw = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
-                            screenshot.hardwareBuffer.close()
-                            hw?.copy(Bitmap.Config.ARGB_8888, false)?.also { copy ->
-                                // Downscale to save bandwidth & speed up multimodal planning
-                                val maxW = 720
-                                if (copy.width > maxW) {
-                                    val ratio = maxW.toFloat() / copy.width
-                                    val scaled = Bitmap.createScaledBitmap(copy, maxW, (copy.height * ratio).toInt(), true)
-                                    copy.recycle()
-                                    return@runCatching scaled
-                                }
-                            }
-                        }.getOrNull()
-                        if (cont.isActive) cont.resume(bmp)
-                    }
+    data class ScreenshotCaptureResult(
+        val bitmap: Bitmap?,
+        val errorCode: Int = 0
+    )
 
-                    override fun onFailure(errorCode: Int) {
-                        if (cont.isActive) cont.resume(null)
+    suspend fun captureScreenshotBitmap(): Bitmap? = captureScreenshotWithStatus().bitmap
+
+    suspend fun captureScreenshotWithStatus(): ScreenshotCaptureResult {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return ScreenshotCaptureResult(null, -1)
+        }
+        return suspendCancellableCoroutine { cont ->
+            try {
+                takeScreenshot(
+                    Display.DEFAULT_DISPLAY,
+                    mainExecutor,
+                    object : TakeScreenshotCallback {
+                        override fun onSuccess(screenshot: ScreenshotResult) {
+                            val bmp = runCatching {
+                                val hw = Bitmap.wrapHardwareBuffer(screenshot.hardwareBuffer, screenshot.colorSpace)
+                                screenshot.hardwareBuffer.close()
+                                val soft = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                                hw?.recycle()
+                                if (soft != null) {
+                                    val maxW = 720
+                                    if (soft.width > maxW) {
+                                        val ratio = maxW.toFloat() / soft.width
+                                        val scaled = Bitmap.createScaledBitmap(
+                                            soft,
+                                            maxW,
+                                            (soft.height * ratio).toInt().coerceAtLeast(1),
+                                            true
+                                        )
+                                        soft.recycle()
+                                        scaled
+                                    } else {
+                                        soft
+                                    }
+                                } else {
+                                    null
+                                }
+                            }.getOrNull()
+                            if (cont.isActive) cont.resume(ScreenshotCaptureResult(bmp, 0))
+                        }
+
+                        override fun onFailure(errorCode: Int) {
+                            // Do not crash or cancel continuous session on ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT (3)
+                            if (cont.isActive) cont.resume(ScreenshotCaptureResult(null, errorCode))
+                        }
                     }
-                }
-            )
+                )
+            } catch (_: Exception) {
+                if (cont.isActive) cont.resume(ScreenshotCaptureResult(null, -2))
+            }
         }
     }
 

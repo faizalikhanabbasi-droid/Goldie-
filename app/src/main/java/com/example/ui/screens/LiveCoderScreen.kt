@@ -82,11 +82,16 @@ import com.example.ui.theme.PureBlack
 import com.example.ui.theme.PureWhite
 import com.example.ui.theme.SkyInfo
 
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.Share
+
 private val LIVE_IDE_PRESETS = listOf(
+    "Zomato food delivery app",
+    "Amazon shopping marketplace",
     "Build Raman's Café website",
     "Modern gym landing page",
-    "Cyberpunk developer portfolio",
-    "Restaurant ordering page"
+    "Cyberpunk developer portfolio"
 )
 
 private val LIVE_IDE_STYLES = listOf(
@@ -319,6 +324,12 @@ fun LiveCoderScreen(
                     )
                 }
                 if (state.htmlCode.isNotBlank()) {
+                    IconButton(
+                        onClick = onExportZip,
+                        modifier = Modifier.testTag("live_coder_export_zip_button")
+                    ) {
+                        Icon(Icons.Default.FolderZip, contentDescription = "Export Full Project ZIP", tint = GoldAccent)
+                    }
                     IconButton(
                         onClick = {
                             clipboard.setText(AnnotatedString(state.htmlCode))

@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.Web
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -68,6 +68,17 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.PresentToAll
+import androidx.compose.material.icons.filled.ViewInAr
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import com.example.engine.AgentRuntimeStatus
+import com.example.engine.LiveScreenShareState
+import com.example.engine.SquadAgentId
+import com.example.engine.SquadUiState
+import com.example.engine.VisionSeverity
 import com.example.data.SubScreen
 import com.example.data.local.GeneratedProjectEntity
 import com.example.data.local.SkillEntity
@@ -87,6 +98,13 @@ fun SkillsScreen(
     onDeleteSkill: (Long) -> Unit,
     onAddCustomSkill: (name: String, desc: String, triggers: String, instructions: String) -> Unit,
     onDeleteProject: (Long) -> Unit,
+    squadState: SquadUiState = SquadUiState(),
+    screenShareState: LiveScreenShareState = LiveScreenShareState(),
+    onOpenFloatingOverlay: () -> Unit = {},
+    onToggleScreenShare: () -> Unit = {},
+    onRunVisionAudit: () -> Unit = {},
+    onOpenConnectorsTab: () -> Unit = {},
+    onSelectAgent: (SquadAgentId) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -142,446 +160,290 @@ fun SkillsScreen(
                             .align(Alignment.CenterStart)
                             .padding(20.dp)
                     ) {
-                        StatusPill(label = "GOLDY STUDIO", accentColor = GoldAccent)
+                        StatusPill(label = "GOLDY MANAGER", accentColor = GoldAccent)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            text = "Skills & Builders",
+                            text = "AI Squad Command",
                             style = MaterialTheme.typography.headlineMedium,
                             color = PureWhite
                         )
                         Text(
-                            text = "App Maker • Website Maker • GitHub Skills",
+                            text = "Goldy manages JARVIS • FRIDAY • ULTRON • VISION",
                             style = MaterialTheme.typography.bodySmall,
-                            color = PureWhite.copy(alpha = 0.78f)
+                            color = PureWhite.copy(alpha = 0.82f)
                         )
                     }
                 }
             }
 
-            item(key = "studio_actions") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // 3D Model Studio Banner Card (100% Offline Interactive 3D + .OBJ Export)
+            item(key = "squad_manager_controls") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // GOLDY (Chief AI Manager) Control Card
                     Surface(
-                        onClick = { onOpenSubScreen(SubScreen.ThreeDStudio()) },
-                        shape = RoundedCornerShape(18.dp),
+                        shape = RoundedCornerShape(20.dp),
                         color = PureBlack,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, GoldAccent.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
-                            .testTag("open_3d_studio_card")
+                            .border(1.5.dp, GoldAccent.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
+                            .testTag("goldy_manager_card")
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(GoldAccent.copy(alpha = 0.14f))
-                                    .border(1.dp, GoldAccent.copy(alpha = 0.55f), RoundedCornerShape(13.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    Icons.Default.ViewInAr,
-                                    contentDescription = "3D Model Studio",
-                                    tint = GoldAccent,
-                                    modifier = Modifier.size(24.dp)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(GoldAccent.copy(alpha = 0.18f))
+                                        .border(1.dp, GoldAccent.copy(alpha = 0.7f), RoundedCornerShape(13.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(22.dp))
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Goldy — Chief AI Manager", style = MaterialTheme.typography.titleMedium, color = PureWhite)
+                                    Text(
+                                        text = squadState.managerNote,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                StatusPill(
+                                    label = "ACTIVE: ${squadState.activeAgent.code}",
+                                    accentColor = squadState.activeAgent.accentColor
                                 )
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "3D Model Studio",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = PureWhite
-                                )
-                                Text(
-                                    text = "Car, robot, planet, sword • Rotate & export .OBJ offline",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = onOpenFloatingOverlay,
+                                    colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).testTag("open_floating_gemini_button")
+                                ) {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Floating UI")
+                                }
+                                OutlinedButton(
+                                    onClick = onToggleScreenShare,
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).testTag("squad_screen_share_button")
+                                ) {
+                                    Icon(
+                                        Icons.Default.PresentToAll,
+                                        contentDescription = null,
+                                        tint = if (screenShareState.isSharing) EmeraldReady else SkyInfo,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        if (screenShareState.isSharing) "LIVE ${screenShareState.formattedDuration}" else "Share Screen",
+                                        color = if (screenShareState.isSharing) EmeraldReady else PureWhite
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // Skydive Live IDE Banner Card (Voice + real-time streaming code editor + preview)
-                    Surface(
-                        onClick = { onOpenSubScreen(SubScreen.LiveCoder) },
-                        shape = RoundedCornerShape(18.dp),
-                        color = PureBlack,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, GoldAccent.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
-                            .testTag("open_live_coder_card")
+                    // 1. J.A.R.V.I.S. — Coding, App Builder & Website Builder
+                    SquadAgentCard(
+                        agent = SquadAgentId.JARVIS,
+                        status = squadState.agentStatuses[SquadAgentId.JARVIS],
+                        icon = Icons.Default.Code,
+                        isSelected = squadState.activeAgent == SquadAgentId.JARVIS,
+                        onHeaderClick = { onSelectAgent(SquadAgentId.JARVIS) },
+                        testTag = "agent_card_jarvis"
                     ) {
                         Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(GoldAccent.copy(alpha = 0.16f))
-                                    .border(1.dp, GoldAccent.copy(alpha = 0.6f), RoundedCornerShape(13.dp)),
-                                contentAlignment = Alignment.Center
+                            OutlinedButton(
+                                onClick = { onSelectAgent(SquadAgentId.JARVIS); onOpenSubScreen(SubScreen.AppMaker) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).testTag("open_app_maker_card")
                             ) {
-                                Icon(
-                                    Icons.Default.Code,
-                                    contentDescription = "Skydive Live IDE",
-                                    tint = GoldAccent,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("App Maker", maxLines = 1)
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Skydive Live IDE",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = PureWhite
-                                )
-                                Text(
-                                    text = "Speak a prompt • Watch live streaming code & preview",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            OutlinedButton(
+                                onClick = { onSelectAgent(SquadAgentId.JARVIS); onOpenSubScreen(SubScreen.WebsiteMaker) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).testTag("open_website_maker_card")
+                            ) {
+                                Icon(Icons.Default.Web, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Web Maker", maxLines = 1)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { onSelectAgent(SquadAgentId.JARVIS); onOpenSubScreen(SubScreen.LiveCoder) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).testTag("open_live_coder_card")
+                            ) {
+                                Icon(Icons.Default.Code, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Live IDE", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { onSelectAgent(SquadAgentId.JARVIS); onOpenSubScreen(SubScreen.ApkConverter) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).testTag("open_apk_converter_card")
+                            ) {
+                                Icon(Icons.Default.Android, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("→ APK", maxLines = 1)
                             }
                         }
                     }
 
-                    // Adaptive Autonomous AI Agent Banner Card
-                    Surface(
-                        onClick = { onOpenSubScreen(SubScreen.AdaptiveAgentStudio) },
-                        shape = RoundedCornerShape(18.dp),
-                        color = PureBlack,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, SkyInfo.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
-                            .testTag("open_adaptive_agent_card")
+                    // 2. F.R.I.D.A.Y. — Emails, Chats & Live Screen Share
+                    SquadAgentCard(
+                        agent = SquadAgentId.FRIDAY,
+                        status = squadState.agentStatuses[SquadAgentId.FRIDAY],
+                        icon = Icons.Default.Email,
+                        isSelected = squadState.activeAgent == SquadAgentId.FRIDAY,
+                        onHeaderClick = { onSelectAgent(SquadAgentId.FRIDAY) },
+                        testTag = "agent_card_friday"
                     ) {
                         Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(SkyInfo.copy(alpha = 0.16f))
-                                    .border(1.dp, SkyInfo.copy(alpha = 0.5f), RoundedCornerShape(13.dp)),
-                                contentAlignment = Alignment.Center
+                            OutlinedButton(
+                                onClick = { onSelectAgent(SquadAgentId.FRIDAY); onToggleScreenShare() },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).testTag("friday_screen_share_button")
                             ) {
-                                Icon(
-                                    Icons.Default.Psychology,
-                                    contentDescription = "Adaptive AI Agent",
-                                    tint = SkyInfo,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                Icon(Icons.Default.PresentToAll, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (screenShareState.isSharing) "Stop Live" else "Live Screen", maxLines = 1)
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Adaptive AI Agent",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = PureWhite
-                                )
-                                Text(
-                                    text = "Autonomous planner • Learns & adapts from feedback",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            OutlinedButton(
+                                onClick = { onSelectAgent(SquadAgentId.FRIDAY); onOpenConnectorsTab() },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).testTag("friday_connectors_button")
+                            ) {
+                                Icon(Icons.Default.Email, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Mail & Chat", maxLines = 1)
                             }
                         }
                     }
 
-                    // Phone-Use Agent Banner Card (Observe -> Plan -> Act -> Verify)
-                    Surface(
-                        onClick = { onOpenSubScreen(SubScreen.PhoneUseAgent) },
-                        shape = RoundedCornerShape(18.dp),
-                        color = PureBlack,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, EmeraldReady.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
-                            .testTag("open_phone_use_agent_card")
+                    // 3. U.L.T.R.O.N. — 3D Models & Heavy Calculations
+                    SquadAgentCard(
+                        agent = SquadAgentId.ULTRON,
+                        status = squadState.agentStatuses[SquadAgentId.ULTRON],
+                        icon = Icons.Default.ViewInAr,
+                        isSelected = squadState.activeAgent == SquadAgentId.ULTRON,
+                        onHeaderClick = { onSelectAgent(SquadAgentId.ULTRON) },
+                        testTag = "agent_card_ultron"
                     ) {
                         Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(EmeraldReady.copy(alpha = 0.16f))
-                                    .border(1.dp, EmeraldReady.copy(alpha = 0.5f), RoundedCornerShape(13.dp)),
-                                contentAlignment = Alignment.Center
+                            OutlinedButton(
+                                onClick = { onSelectAgent(SquadAgentId.ULTRON); onOpenSubScreen(SubScreen.Model3DStudio("porsche")) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).testTag("open_3d_studio_card")
                             ) {
-                                Icon(
-                                    Icons.Default.TouchApp,
-                                    contentDescription = "Phone-Use Agent",
-                                    tint = EmeraldReady,
-                                    modifier = Modifier.size(24.dp)
-                                )
+                                Icon(Icons.Default.ViewInAr, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("3D Studio", maxLines = 1)
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Phone-Use Agent",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = PureWhite
-                                )
-                                Text(
-                                    text = "Observe • Plan • Act • Verify with safety guardrails",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            OutlinedButton(
+                                onClick = { onSelectAgent(SquadAgentId.ULTRON); onOpenSubScreen(SubScreen.CalculatorStudio) },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1f).testTag("open_calculator_studio_card")
+                            ) {
+                                Icon(Icons.Default.Calculate, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Calculations", maxLines = 1)
                             }
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        FeaturedStudioCard(
-                            title = "App Maker",
-                            subtitle = "Kotlin, Flutter & RN",
-                            icon = Icons.Default.PhoneAndroid,
-                            accent = GoldAccent,
-                            onClick = { onOpenSubScreen(SubScreen.AppMaker) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("open_app_maker_card")
-                        )
-                        FeaturedStudioCard(
-                            title = "Website Maker",
-                            subtitle = "HTML + Live Preview",
-                            icon = Icons.Default.Web,
-                            accent = SkyInfo,
-                            onClick = { onOpenSubScreen(SubScreen.WebsiteMaker) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("open_website_maker_card")
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        FeaturedStudioCard(
-                            title = "AI Coding Studio",
-                            subtitle = "Write, Fix & Debug",
-                            icon = Icons.Default.Code,
-                            accent = EmeraldReady,
-                            onClick = { onOpenSubScreen(SubScreen.CodingAssistant) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("open_coding_studio_card")
-                        )
-                        FeaturedStudioCard(
-                            title = "Code → APK",
-                            subtitle = "Run & Export APK",
-                            icon = Icons.Default.Android,
-                            accent = GoldAccent,
-                            onClick = { onOpenSubScreen(SubScreen.ApkConverter) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("open_apk_converter_card")
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        FeaturedStudioCard(
-                            title = "Math & Calculator",
-                            subtitle = "Step-by-Step Solver",
-                            icon = Icons.Default.Calculate,
-                            accent = GoldAccent,
-                            onClick = { onOpenSubScreen(SubScreen.CalculatorStudio) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("open_calculator_studio_card")
-                        )
-                        FeaturedStudioCard(
-                            title = "Deep Research",
-                            subtitle = "Intelligence Dossiers",
-                            icon = Icons.Default.Search,
-                            accent = SkyInfo,
-                            onClick = { onOpenSubScreen(SubScreen.DeepResearchStudio) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("open_deep_research_card")
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        FeaturedStudioCard(
-                            title = "AI Image Creator",
-                            subtitle = "Gemini Nano HD Art",
-                            icon = Icons.Default.Image,
-                            accent = EmeraldReady,
-                            onClick = { onOpenSubScreen(SubScreen.ImageCreatorStudio) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("open_image_creator_card")
-                        )
-                        FeaturedStudioCard(
-                            title = "AI Automation",
-                            subtitle = "Fixed Rule Agent",
-                            icon = Icons.Default.Bolt,
-                            accent = GoldAccent,
-                            onClick = { onOpenSubScreen(SubScreen.AutomationStudio) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("open_automation_studio_card")
-                        )
-                    }
-
-                    // GitHub Skills Importer Banner Card
-                    Surface(
-                        onClick = { onOpenSubScreen(SubScreen.GitHubSkills) },
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, GoldAccent.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
-                            .testTag("open_github_skills_card")
+                    // 4. V.I.S.I.O.N. — Bug Monitor & Health Reporter to Goldy
+                    SquadAgentCard(
+                        agent = SquadAgentId.VISION,
+                        status = squadState.agentStatuses[SquadAgentId.VISION],
+                        icon = Icons.Default.BugReport,
+                        isSelected = squadState.activeAgent == SquadAgentId.VISION,
+                        onHeaderClick = { onSelectAgent(SquadAgentId.VISION); onRunVisionAudit() },
+                        testTag = "agent_card_vision"
                     ) {
                         Row(
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(PureBlack)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(13.dp)),
-                                contentAlignment = Alignment.Center
+                            StatusPill(
+                                label = "${squadState.visionBugCount} BUGS • ${squadState.visionWarningCount} WARN",
+                                accentColor = if (squadState.visionBugCount > 0) Color(0xFFFB7185) else EmeraldReady
+                            )
+                            Spacer(Modifier.weight(1f))
+                            Button(
+                                onClick = onRunVisionAudit,
+                                colors = ButtonDefaults.buttonColors(containerColor = SquadAgentId.VISION.accentColor, contentColor = PureBlack),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("vision_run_audit_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Download,
-                                    contentDescription = null,
-                                    tint = PureWhite,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                                Text("Run Audit", maxLines = 1)
                             }
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Add Skill from GitHub",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Search repos or paste URL to save offline skills",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        }
+                        if (squadState.visionReports.isNotEmpty()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                squadState.visionReports.take(4).forEach { report ->
+                                    val sevColor = when (report.severity) {
+                                        VisionSeverity.BUG -> Color(0xFFFB7185)
+                                        VisionSeverity.WARN -> GoldAccent
+                                        VisionSeverity.OK -> EmeraldReady
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = PureBlack.copy(alpha = 0.7f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .border(1.dp, sevColor.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Text(
+                                                text = "[${report.severity.label}] ${report.agent.code} → Goldy",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = sevColor
+                                            )
+                                            Text(
+                                                text = report.summary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = PureWhite
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                            StatusPill(label = "IMPORT", accentColor = GoldAccent)
+                        } else {
+                            Text(
+                                text = "Last audit: ${squadState.lastAuditTimestamp}. Tap Run Audit so Vision scans all 4 systems & reports to Goldy.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
 
-                    // APK Converter Card
-                    Surface(
-                        onClick = { onOpenSubScreen(SubScreen.ApkConverter) },
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, EmeraldReady.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-                            .testTag("open_apk_converter_card")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(PureBlack)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(13.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Android,
-                                    contentDescription = null,
-                                    tint = EmeraldReady,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Code / HTML / ZIP → APK",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Convert HTML code or ZIP files into runnable apps & APK projects",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            StatusPill(label = "NEW", accentColor = EmeraldReady)
-                        }
-                    }
-
-                    // Safe Artistic AI Style Remix Card
-                    Surface(
-                        onClick = { onOpenSubScreen(SubScreen.StyleRemix) },
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, GoldAccent.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-                            .testTag("open_style_remix_card")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(46.dp)
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(PureBlack)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(13.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = GoldAccent,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "AI Style Remix Studio",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Artistic photo styles (Noir, Anime, Cyberpunk) • No deepfake",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            StatusPill(label = "ART", accentColor = GoldAccent)
-                        }
-                    }
-
+                    // Compact custom offline skill action
                     OutlinedButton(
                         onClick = { showCreateDialog = true },
                         shape = RoundedCornerShape(14.dp),
@@ -682,34 +544,81 @@ fun SkillsScreen(
 }
 
 @Composable
-private fun FeaturedStudioCard(
-    title: String,
-    subtitle: String,
+private fun SquadAgentCard(
+    agent: SquadAgentId,
+    status: AgentRuntimeStatus?,
     icon: ImageVector,
-    accent: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    isSelected: Boolean,
+    onHeaderClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
 ) {
+    val borderColor = if (isSelected) agent.accentColor.copy(alpha = 0.85f) else agent.accentColor.copy(alpha = 0.30f)
     Surface(
-        onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        modifier = modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+        modifier = modifier
+            .fillMaxWidth()
+            .border(if (isSelected) 1.5.dp else 1.dp, borderColor, RoundedCornerShape(18.dp))
+            .testTag(testTag)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Box(
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .size(42.dp)
+                    .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(accent.copy(alpha = 0.14f)),
-                contentAlignment = Alignment.Center
+                    .clickable(onClick = onHeaderClick)
+                    .padding(vertical = 2.dp)
             ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(agent.accentColor.copy(alpha = 0.16f))
+                        .border(1.dp, agent.accentColor.copy(alpha = 0.55f), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = agent.displayName,
+                        tint = agent.accentColor,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = agent.displayName,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        StatusPill(
+                            label = status?.statusLabel ?: "READY",
+                            accentColor = agent.accentColor
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = status?.activeTask ?: agent.specialtySummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
-            Spacer(Modifier.height(12.dp))
-            Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(2.dp))
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            content()
         }
     }
 }

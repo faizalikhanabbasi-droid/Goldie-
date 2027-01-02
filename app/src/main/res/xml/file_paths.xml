@@ -3,4 +3,10 @@
     <cache-path
         name="goldy_exports"
         path="exports/" />
+    <cache-path
+        name="goldy_models"
+        path="models/" />
+    <cache-path
+        name="goldy_videos"
+        path="videos/" />
 </paths>

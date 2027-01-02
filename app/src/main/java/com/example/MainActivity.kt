@@ -13,36 +13,17 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Extension
@@ -73,16 +54,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -98,6 +73,7 @@ import com.example.data.MainTab
 import com.example.data.SubScreen
 import com.example.data.VoiceListenState
 import com.example.ui.GoldyViewModel
+import com.example.ui.components.FloatingGeminiPill
 import com.example.ui.components.GoldyAssistantOverlay
 import com.example.ui.components.GoldyLogoMark
 import com.example.ui.screens.AdaptiveAgentStudioScreen
@@ -111,6 +87,7 @@ import com.example.ui.screens.ConnectorsScreen
 import com.example.ui.screens.DeepResearchStudioScreen
 import com.example.ui.screens.GitHubSkillsScreen
 import com.example.ui.screens.ImageCreatorStudioScreen
+import com.example.ui.screens.Model3DStudioScreen
 import com.example.ui.screens.LiveCoderScreen
 import com.example.ui.screens.PhoneUseAgentScreen
 import com.example.ui.screens.ProjectViewerScreen
@@ -128,7 +105,6 @@ import com.example.ui.theme.PureWhite
 
 class MainActivity : ComponentActivity() {
     private val assistTriggerTick = mutableIntStateOf(0)
-    private val pending3DPrompt = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -139,17 +115,10 @@ class MainActivity : ComponentActivity() {
         if (isAssistIntent(intent)) {
             assistTriggerTick.intValue += 1
         }
-        intent?.getStringExtra("open_3d_prompt")?.takeIf { it.isNotBlank() }?.let {
-            pending3DPrompt.value = it
-        }
 
         enableEdgeToEdge()
         setContent {
-            GoldyApp(
-                assistTriggerTick = assistTriggerTick.intValue,
-                pending3DPrompt = pending3DPrompt.value,
-                onConsume3DPrompt = { pending3DPrompt.value = null }
-            )
+            GoldyApp(assistTriggerTick = assistTriggerTick.intValue)
         }
     }
 
@@ -158,9 +127,6 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         if (isAssistIntent(intent)) {
             assistTriggerTick.intValue += 1
-        }
-        intent.getStringExtra("open_3d_prompt")?.takeIf { it.isNotBlank() }?.let {
-            pending3DPrompt.value = it
         }
     }
 
@@ -188,8 +154,6 @@ private val GOLDY_NAV_ITEMS = listOf(
 @Composable
 fun GoldyApp(
     assistTriggerTick: Int = 0,
-    pending3DPrompt: String? = null,
-    onConsume3DPrompt: () -> Unit = {},
     vm: GoldyViewModel = viewModel()
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -220,15 +184,14 @@ fun GoldyApp(
     val calculatorState by vm.calculatorState.collectAsStateWithLifecycle()
     val deepResearchState by vm.deepResearchState.collectAsStateWithLifecycle()
     val imageCreatorState by vm.imageCreatorState.collectAsStateWithLifecycle()
-    val imageCreatorAutoPrompt by vm.imageCreatorAutoPrompt.collectAsStateWithLifecycle()
     val dataPackStatus by vm.dataPackStatus.collectAsStateWithLifecycle()
     val automationRules by vm.automationRules.collectAsStateWithLifecycle()
     val automationLogs by vm.automationLogs.collectAsStateWithLifecycle()
     val adaptiveAgentState by vm.adaptiveAgentState.collectAsStateWithLifecycle()
     val phoneUseState by vm.phoneUseState.collectAsStateWithLifecycle()
     val liveCoderState by vm.liveCoderState.collectAsStateWithLifecycle()
-    val ultraPackInfo by vm.ultraPackInfo.collectAsStateWithLifecycle()
-    val ultraPackProgress by vm.ultraPackProgress.collectAsStateWithLifecycle()
+    val squadState by vm.squadState.collectAsStateWithLifecycle()
+    val screenShareState by vm.screenShareState.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -239,7 +202,6 @@ fun GoldyApp(
         )
     }
     var isScreenAccessEnabled by remember { mutableStateOf(vm.isScreenServiceEnabled()) }
-    var canDrawOverlay by remember { mutableStateOf(vm.canDrawFloatingOverlay()) }
     var hasContactsPermission by remember { mutableStateOf(vm.hasContactsPermission()) }
     var hasCallPermissions by remember { mutableStateOf(vm.hasCallPermissions()) }
     var pendingEnableWakeWord by remember { mutableStateOf(false) }
@@ -254,7 +216,6 @@ fun GoldyApp(
                     Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED
                 isScreenAccessEnabled = vm.isScreenServiceEnabled()
-                canDrawOverlay = vm.canDrawFloatingOverlay()
                 hasContactsPermission = vm.hasContactsPermission()
                 hasCallPermissions = vm.hasCallPermissions()
                 vm.refreshPermissionsState()
@@ -317,14 +278,6 @@ fun GoldyApp(
         }
     }
 
-    LaunchedEffect(pending3DPrompt) {
-        if (!pending3DPrompt.isNullOrBlank()) {
-            vm.selectTab(MainTab.VOICE)
-            vm.openSubScreen(SubScreen.ThreeDStudio(pending3DPrompt))
-            onConsume3DPrompt()
-        }
-    }
-
     LaunchedEffect(unlockRequestTick) {
         if (unlockRequestTick > 0) {
             val activity = context as? Activity
@@ -370,23 +323,43 @@ fun GoldyApp(
                 .background(MaterialTheme.colorScheme.background)
         ) {
             val useRail = maxWidth >= 600.dp
-            val density = LocalDensity.current
-            val imeVisible = WindowInsets.ime.getBottom(density) > 0
-            val showBottomNav = !useRail && subScreen == null && !imeVisible
 
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing.only(
-                    WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                ),
+                contentWindowInsets = WindowInsets.safeDrawing,
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
-                    if (showBottomNav) {
-                        LiquidGlassFloatingNavBar(
-                            items = GOLDY_NAV_ITEMS,
-                            activeTab = activeTab,
-                            onSelectTab = vm::selectTab
-                        )
+                    if (!useRail && subScreen == null) {
+                        androidx.compose.foundation.layout.Column {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
+                            NavigationBar(
+                                containerColor = PureBlack,
+                                tonalElevation = 0.dp
+                            ) {
+                                GOLDY_NAV_ITEMS.forEach { item ->
+                                    val selected = activeTab == item.tab
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { vm.selectTab(item.tab) },
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                contentDescription = item.label
+                                            )
+                                        },
+                                        label = { Text(item.label, style = MaterialTheme.typography.labelMedium) },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = PureBlack,
+                                            selectedTextColor = PureWhite,
+                                            indicatorColor = PureWhite,
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        ),
+                                        modifier = Modifier.testTag(item.testTag)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             ) { innerPadding ->
@@ -394,12 +367,6 @@ fun GoldyApp(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                        .then(
-                            if (showBottomNav) Modifier
-                            else Modifier.windowInsetsPadding(
-                                WindowInsets.navigationBars.union(WindowInsets.ime)
-                            )
-                        )
                 ) {
                     if (useRail && subScreen == null) {
                         NavigationRail(
@@ -488,20 +455,6 @@ fun GoldyApp(
                                 onBack = vm::closeSubScreen,
                                 onShowToast = vm::showToast
                             )
-                            activeSub is SubScreen.VideoStudio -> VideoStudioScreen(
-                                onBack = vm::closeSubScreen,
-                                onShowToast = vm::showToast,
-                                onAnalyzeVideo = vm::analyzeVideoInspiration
-                            )
-                            activeSub is SubScreen.ThreeDStudio -> ThreeDStudioScreen(
-                                initialPrompt = activeSub.initialPrompt,
-                                onSaveProject = vm::saveThreeDProject,
-                                onRunFullscreen = { title, html ->
-                                    vm.openSubScreen(SubScreen.WebAppPlayer(title, html))
-                                },
-                                onShowToast = vm::showToast,
-                                onBack = vm::closeSubScreen
-                            )
                             activeSub is SubScreen.CodingAssistant -> CodingStudioScreen(
                                 state = codingStudioState,
                                 isOfflineMode = settings.engineMode == EngineMode.OFFLINE_ONLY,
@@ -530,13 +483,32 @@ fun GoldyApp(
                                 onShowToast = vm::showToast
                             )
                             activeSub is SubScreen.ImageCreatorStudio -> ImageCreatorStudioScreen(
+                                initialPrompt = activeSub.initialPrompt,
                                 state = imageCreatorState,
-                                initialPrompt = imageCreatorAutoPrompt.orEmpty(),
-                                onAutoPromptConsumed = vm::consumeImageCreatorAutoPrompt,
                                 onGenerateImage = vm::generateAiImage,
                                 onResetState = vm::resetImageCreatorState,
                                 onBack = vm::closeSubScreen,
                                 onShowToast = vm::showToast
+                            )
+                            activeSub is SubScreen.Model3DStudio -> Model3DStudioScreen(
+                                initialModelId = activeSub.initialModelId,
+                                onBack = vm::closeSubScreen,
+                                onShowToast = vm::showToast,
+                                onShareObj = vm::shareModel3DObj
+                            )
+                            activeSub is SubScreen.ThreeDStudio -> ThreeDStudioScreen(
+                                initialPrompt = activeSub.initialPrompt,
+                                onSaveProject = vm::saveThreeDProject,
+                                onRunFullscreen = { title, html ->
+                                    vm.openSubScreen(SubScreen.WebAppPlayer(title, html))
+                                },
+                                onBack = vm::closeSubScreen,
+                                onShowToast = vm::showToast
+                            )
+                            activeSub is SubScreen.VideoStudio -> VideoStudioScreen(
+                                onBack = vm::closeSubScreen,
+                                onShowToast = vm::showToast,
+                                onAnalyzeVideo = { uri, cb -> vm.analyzeVideoWithGemini(uri, cb) }
                             )
                             activeSub is SubScreen.AutomationStudio -> AutomationStudioScreen(
                                 rules = automationRules,
@@ -588,7 +560,7 @@ fun GoldyApp(
                                     }
                                 },
                                 onSaveProject = vm::saveLiveCoderProject,
-                                onExportZip = vm::exportCurrentProjectZip,
+                                onExportZip = vm::exportLiveCoderProjectZip,
                                 onOpenFullscreen = { title, html ->
                                     vm.openSubScreen(SubScreen.WebAppPlayer(title, html))
                                 },
@@ -657,7 +629,6 @@ fun GoldyApp(
                                 onOpenStyleRemix = { vm.openSubScreen(SubScreen.StyleRemix) },
                                 onOpenThreeDStudio = { vm.openSubScreen(SubScreen.ThreeDStudio()) },
                                 onOpenVideoStudio = { vm.openSubScreen(SubScreen.VideoStudio) },
-                                imeVisible = imeVisible,
                                 onSubmitCommand = vm::submitCommand,
                                 onCycleLanguage = {
                                     val langs = AssistantLanguage.entries
@@ -727,7 +698,14 @@ fun GoldyApp(
                                 onToggleSkill = vm::toggleSkillEnabled,
                                 onDeleteSkill = vm::deleteCustomSkill,
                                 onAddCustomSkill = vm::addCustomSkill,
-                                onDeleteProject = vm::deleteProject
+                                onDeleteProject = vm::deleteProject,
+                                squadState = squadState,
+                                screenShareState = screenShareState,
+                                onOpenFloatingOverlay = vm::openAssistantOverlay,
+                                onToggleScreenShare = vm::toggleLiveScreenShare,
+                                onRunVisionAudit = { vm.runVisionAudit() },
+                                onOpenConnectorsTab = { vm.selectTab(MainTab.CONNECTORS) },
+                                onSelectAgent = vm::selectSquadAgent
                             )
                             activeTab == MainTab.SETTINGS -> SettingsScreen(
                                 settings = settings,
@@ -735,9 +713,6 @@ fun GoldyApp(
                                 onUpdateWakeWord = vm::updateWakeWord,
                                 onSelectLanguage = vm::updateLanguage,
                                 onSelectEngineMode = vm::updateEngineMode,
-                                onUpdateLocalAiEndpoint = vm::updateLocalAiEndpoint,
-                                onUpdateGeminiApiKey = vm::updateGeminiApiKey,
-                                onTestGeminiApiKey = vm::testGeminiApiKey,
                                 onSelectVoiceTone = vm::updateVoiceTone,
                                 onToggleAiFemaleVoice = vm::updateUseAiFemaleVoice,
                                 onToggleWakeWord = { wantOn ->
@@ -753,41 +728,10 @@ fun GoldyApp(
                                 onTestVoice = vm::testVoiceGreeting,
                                 onOpenSystemTtsSettings = vm::openSystemTtsSettings,
                                 isScreenAccessEnabled = isScreenAccessEnabled,
-                                canDrawOverlay = canDrawOverlay,
-                                onToggleFloatingOverlay = { wantOn ->
-                                    if (wantOn && !vm.canDrawFloatingOverlay()) {
-                                        vm.openOverlayPermissionSettings()
-                                    } else {
-                                        vm.setFloatingOverlayEnabled(wantOn)
-                                    }
-                                },
-                                onOpenOverlayPermission = vm::openOverlayPermissionSettings,
-                                onToggleAutoAnswerCalls = { wantOn ->
-                                    if (wantOn && !hasCallPermissions) {
-                                        val perms = buildList {
-                                            add(Manifest.permission.CALL_PHONE)
-                                            add(Manifest.permission.READ_PHONE_STATE)
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                                add(Manifest.permission.ANSWER_PHONE_CALLS)
-                                            }
-                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                                add(Manifest.permission.POST_NOTIFICATIONS)
-                                            }
-                                        }.toTypedArray()
-                                        callPermissionsLauncher.launch(perms)
-                                    }
-                                    vm.setAutoAnswerCalls(wantOn)
-                                },
                                 onOpenAccessibilitySettings = vm::openAccessibilitySettings,
                                 onOpenDefaultAssistantSettings = vm::openDefaultAssistantSettings,
                                 onOpenSmartLockSettings = vm::openSmartLockSettings,
                                 dataPackStatus = dataPackStatus,
-                                ultraPackInfo = ultraPackInfo,
-                                ultraPackProgress = ultraPackProgress,
-                                onDownloadUltraPack = vm::downloadUltraPack,
-                                onAttachUltraPack = vm::attachUltraPack,
-                                onRefreshUltraPack = vm::refreshUltraPack,
-                                onExportUltraPack = vm::exportUltraPack,
                                 onConnectDataPack = vm::connectDataPack,
                                 onReverifyDataPack = vm::reverifyDataPack,
                                 onDisconnectDataPack = vm::disconnectDataPack,
@@ -799,7 +743,21 @@ fun GoldyApp(
                 }
             }
 
-            // Floating Gemini-style voice overlay triggered by "Hey Goldy" or Digital Assistant gesture
+            // Floating compact Gemini pill when overlay is minimized so Live Screen Share stays accessible
+            if (!showAssistantOverlay) {
+                FloatingGeminiPill(
+                    isScreenSharing = screenShareState.isSharing,
+                    shareDuration = screenShareState.formattedDuration,
+                    activeAgent = squadState.activeAgent,
+                    onClick = vm::openAssistantOverlay,
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 14.dp, bottom = 92.dp)
+                )
+            }
+
+            // Floating Gemini-style voice overlay triggered by "Hey Goldy", floating pill, or Digital Assistant gesture
             val latestGoldyMessage = remember(messages) {
                 messages.lastOrNull { it.role == "goldy" }
             }
@@ -811,6 +769,12 @@ fun GoldyApp(
                 partialTranscript = partialTranscript,
                 streamingReply = streamingReply,
                 latestGoldyMessage = latestGoldyMessage,
+                squadState = squadState,
+                screenShareState = screenShareState,
+                onToggleScreenShare = vm::toggleLiveScreenShare,
+                onSelectAgent = vm::selectSquadAgent,
+                onRunVisionAudit = { vm.runVisionAudit() },
+                onSubmitQuickPrompt = { prompt -> vm.submitCommand(prompt) },
                 onMicOrStopClick = {
                     if (voiceState is VoiceListenState.ActiveListening ||
                         voiceState is VoiceListenState.Speaking
@@ -832,121 +796,6 @@ fun GoldyApp(
                 },
                 onDismiss = vm::dismissAssistantOverlay
             )
-        }
-    }
-}
-
-/**
- * iOS / Apple Music / Instagram inspired floating Liquid Glass capsule navigation bar
- * with a fluid spring-animated sliding active pill.
- */
-@Composable
-private fun LiquidGlassFloatingNavBar(
-    items: List<NavItem>,
-    activeTab: MainTab,
-    onSelectTab: (MainTab) -> Unit
-) {
-    val selectedIndex = items.indexOfFirst { it.tab == activeTab }.coerceAtLeast(0)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(64.dp)
-                .clip(RoundedCornerShape(32.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xD91E202B),
-                            Color(0xE60B0C12),
-                            Color(0xF207080C)
-                        )
-                    )
-                )
-                .border(
-                    width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color.White.copy(alpha = 0.42f),
-                            Color.White.copy(alpha = 0.14f),
-                            Color.White.copy(alpha = 0.24f)
-                        )
-                    ),
-                    shape = RoundedCornerShape(32.dp)
-                )
-                .padding(5.dp)
-        ) {
-            val slotWidth = maxWidth / items.size
-            val pillOffset by animateDpAsState(
-                targetValue = slotWidth * selectedIndex,
-                animationSpec = spring(
-                    dampingRatio = 0.72f,
-                    stiffness = Spring.StiffnessMediumLow
-                ),
-                label = "liquid_nav_pill_offset"
-            )
-
-            // Sliding frosted liquid capsule indicator
-            Box(
-                modifier = Modifier
-                    .offset(x = pillOffset)
-                    .width(slotWidth)
-                    .fillMaxHeight()
-                    .clip(RoundedCornerShape(27.dp))
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                PureWhite.copy(alpha = 0.98f),
-                                Color(0xFFE4E4EE)
-                            )
-                        )
-                    )
-            )
-
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                items.forEach { item ->
-                    val selected = item.tab == activeTab
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(27.dp))
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                onClick = { onSelectTab(item.tab) }
-                            )
-                            .testTag(item.testTag),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Icon(
-                            imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                            contentDescription = item.label,
-                            tint = if (selected) PureBlack else PureWhite.copy(alpha = 0.72f),
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = item.label,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                            ),
-                            color = if (selected) PureBlack else PureWhite.copy(alpha = 0.72f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
         }
     }
 }

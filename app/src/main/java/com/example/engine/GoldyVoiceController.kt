@@ -34,8 +34,6 @@ interface VoiceCallbacks {
     fun onListeningStarted(isWakeMode: Boolean)
     fun onListeningError(message: String, shouldRestartWake: Boolean)
     fun onSpeakingStateChanged(speaking: Boolean)
-    /** User started speaking while Goldy was talking — interrupt TTS (barge-in). */
-    fun onBargeInDetected() {}
 }
 
 class GoldyVoiceController(
@@ -51,15 +49,10 @@ class GoldyVoiceController(
     private var speechRate: Float = 0.94f
     private var speechPitch: Float = 1.06f
     private var currentTone: VoiceTone = VoiceTone.NORMAL
-    @Volatile private var currentWakeWord = "goldy"
     private var isListening = false
-    @Volatile private var ttsSpeaking = false
     private var currentWakeMode = false
     private var currentSelectedVoiceName: String = "Auto"
     private var configDirty = true
-    private var pendingSpeechText: String? = null
-    private var localeFallbackTried = false
-    private var speakDelayRunnable: Runnable? = null
     private var mediaPlayer: MediaPlayer? = null
     private var activeSessionId: Long = 0L
     private var playbackCancelled = AtomicBoolean(false)
@@ -69,16 +62,12 @@ class GoldyVoiceController(
 
     companion object {
         const val GOOGLE_TTS_ENGINE = "com.google.android.tts"
-
-        @Volatile private var activeInstance: GoldyVoiceController? = null
-
-        /** Registered by the floating overlay to release its mic/TTS before the app takes audio. */
+        @Volatile var activeInstance: GoldyVoiceController? = null
         @Volatile var onBeforeAppVoice: (() -> Unit)? = null
 
-        /** Releases all Goldy audio hardware silently (no UI callbacks / restart timers). */
         fun releaseActiveVoiceHardware() {
-            runCatching { onBeforeAppVoice?.invoke() }
-            runCatching { activeInstance?.releaseAudioHardware() }
+            activeInstance?.stopSpeaking()
+            activeInstance?.stopListening()
         }
 
         fun openAndroidTtsSettings(ctx: Context) {
@@ -102,14 +91,6 @@ class GoldyVoiceController(
         activeInstance = this
         cleanupOldTtsCache()
         initTtsEngine()
-    }
-
-    private fun releaseAudioHardware() {
-        mainHandler.post {
-            stopListeningInternal()
-            stopPlaybackOnly()
-            runCatching { tts?.stop() }
-        }
     }
 
     private fun cleanupOldTtsCache() {
@@ -141,10 +122,6 @@ class GoldyVoiceController(
             applyTtsConfig()
             setupProgressListener()
             Log.d(TAG, "TTS initialized successfully (Google Engine: $usingGoogleEngine, Voice: $currentSelectedVoiceName)")
-            pendingSpeechText?.let { queued ->
-                pendingSpeechText = null
-                speak(queued)
-            }
         } else {
             Log.w(TAG, "TTS init failed with status=$status (wasGoogle=$usingGoogleEngine)")
             if (usingGoogleEngine) {
@@ -160,13 +137,7 @@ class GoldyVoiceController(
 
     private fun mediaAudioAttributes(): AudioAttributes = AudioAttributes.Builder()
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-        .setUsage(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                AudioAttributes.USAGE_ASSISTANT
-            } else {
-                AudioAttributes.USAGE_MEDIA
-            }
-        )
+        .setUsage(AudioAttributes.USAGE_MEDIA)
         .build()
 
     private fun configureAudioRouting() {
@@ -208,25 +179,27 @@ class GoldyVoiceController(
     private fun setupProgressListener() {
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                ttsSpeaking = true
                 mainHandler.post { callbacks.onSpeakingStateChanged(true) }
             }
 
             override fun onDone(utteranceId: String?) {
-                ttsSpeaking = false
-                abandonAudioFocus()
-                mainHandler.post { callbacks.onSpeakingStateChanged(false) }
+                val isFinal = utteranceId == null ||
+                    utteranceId.endsWith("_final") ||
+                    utteranceId.contains("_final_") ||
+                    utteranceId.startsWith("goldy_single")
+                if (isFinal) {
+                    abandonAudioFocus()
+                    mainHandler.post { callbacks.onSpeakingStateChanged(false) }
+                }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                ttsSpeaking = false
                 abandonAudioFocus()
                 mainHandler.post { callbacks.onSpeakingStateChanged(false) }
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
-                ttsSpeaking = false
                 abandonAudioFocus()
                 mainHandler.post { callbacks.onSpeakingStateChanged(false) }
             }
@@ -280,8 +253,8 @@ class GoldyVoiceController(
             VoiceTone.FLIRTY -> 0.97f to 0.02f
             VoiceTone.ANGRY -> 1.06f to -0.02f
         }
-        engine.setSpeechRate((speechRate * rateMul).coerceIn(0.70f, 1.40f))
-        engine.setPitch((speechPitch + pitchOffset).coerceIn(0.80f, 1.30f))
+        engine.setSpeechRate((speechRate * rateMul).coerceIn(0.80f, 1.25f))
+        engine.setPitch((speechPitch + pitchOffset).coerceIn(0.92f, 1.12f))
     }
 
     private fun pickBestNaturalFemaleVoice(engine: TextToSpeech, targetLocale: Locale): Voice? {
@@ -309,21 +282,9 @@ class GoldyVoiceController(
                 Voice.QUALITY_LOW -> score -= 60
             }
 
-            // Strongly prefer OFFLINE locally installed voices so speech never stalls/mutes with no network
-            if (!voice.isNetworkConnectionRequired) {
-                score += 320
-            } else {
-                score -= 120
-            }
-
-            // Prefer Google's neural / wavenet / natural studio voices when local
-            if (name.contains("network") || name.contains("neural") || name.contains("wavenet") ||
-                name.contains("natural") || name.contains("studio") || name.contains("google")
-            ) {
-                score += if (!voice.isNetworkConnectionRequired) 260 else 40
-            }
-            if (name.contains("google us english") || name.contains("google हिन्दी") || name.contains("google indic")) {
-                score += 120
+            // Prefer Google's neural / wavenet / network studio voices
+            if (name.contains("network") || name.contains("neural") || name.contains("wavenet")) {
+                score += 220
             }
 
             // Strongly prefer known female voice identifiers in Google / Android TTS
@@ -352,125 +313,93 @@ class GoldyVoiceController(
         }
     }
 
-    fun setWakeWord(word: String) {
-        val clean = word.trim().lowercase()
-        // "Hey Goldy" -> "goldy" so short barge-in partials also match
-        currentWakeWord = clean.substringAfterLast(' ').ifBlank { "goldy" }
-    }
-
     fun isSpeechRecognitionAvailable(): Boolean =
         SpeechRecognizer.isRecognitionAvailable(context)
 
     fun startListening(language: AssistantLanguage, wakeMode: Boolean) {
         currentLanguage = language
         currentWakeMode = wakeMode
-        localeFallbackTried = false
-        mainHandler.post { startListeningInternal(language.speechLocaleTag, wakeMode) }
-    }
-
-    private fun startListeningInternal(localeTag: String, wakeMode: Boolean) {
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            callbacks.onListeningError("Speech recognition service not available on this device.", false)
-            return
-        }
-        // Only one SpeechRecognizer/TTS may own the mic at a time (main app vs floating orb)
-        onBeforeAppVoice?.invoke()
-        // Always stop any queued/active TTS before opening the mic so audio routing never collides
-        speakDelayRunnable?.let { mainHandler.removeCallbacks(it) }
-        speakDelayRunnable = null
-        if (ttsSpeaking) {
-            ttsSpeaking = false
-            runCatching { tts?.stop() }
-            stopPlaybackOnly()
-            abandonAudioFocus()
-        }
-        stopListeningInternal()
-        try {
-            val sessionWakeMode = wakeMode
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-            speechRecognizer = recognizer
-            recognizer.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) {
-                    isListening = true
-                    callbacks.onListeningStarted(sessionWakeMode)
-                }
-
-                override fun onBeginningOfSpeech() {}
-
-                override fun onRmsChanged(rmsdB: Float) {
-                    callbacks.onRmsChanged(rmsdB)
-                }
-
-                override fun onBufferReceived(buffer: ByteArray?) {}
-
-                override fun onEndOfSpeech() {
-                    isListening = false
-                }
-
-                override fun onError(error: Int) {
-                    isListening = false
-                    // Auto-retry once with device default locale if en-IN/hi-IN pack is missing
-                    if ((error == 12 || error == 13) && !localeFallbackTried) {
-                        localeFallbackTried = true
-                        val fallbackTag = Locale.getDefault().toLanguageTag().ifBlank { "en-US" }
-                        mainHandler.postDelayed({ startListeningInternal(fallbackTag, sessionWakeMode) }, 220L)
-                        return
-                    }
-                    val message = when (error) {
-                        SpeechRecognizer.ERROR_AUDIO -> "Audio recording error — check mic isn't used by another app."
-                        SpeechRecognizer.ERROR_CLIENT -> "Voice service busy — tap mic again."
-                        SpeechRecognizer.ERROR_NO_MATCH -> "No speech heard."
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out."
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Mic busy — retrying…"
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission needed."
-                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-                            "Internet needed or install Hindi/English offline speech pack in Google settings."
-                        12, 13 -> "Voice language pack missing. Open Google Voice settings to install English (India) / Hindi."
-                        else -> "Voice error ($error)."
-                    }
-                    val restart = currentWakeMode &&
-                        error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS &&
-                        error != 12 && error != 13
-                    callbacks.onListeningError(message, restart)
-                }
-
-                override fun onResults(results: Bundle?) {
-                    isListening = false
-                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val text = matches?.firstOrNull().orEmpty().trim()
-                    if (text.isNotEmpty()) {
-                        callbacks.onFinalText(text, sessionWakeMode)
-                    } else {
-                        callbacks.onListeningError("No speech heard.", sessionWakeMode)
-                    }
-                }
-
-                override fun onPartialResults(partialResults: Bundle?) {
-                    val partial = partialResults
-                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull().orEmpty()
-                    if (partial.isNotBlank()) {
-                        callbacks.onPartialText(partial)
-                    }
-                }
-
-                override fun onEvent(eventType: Int, params: Bundle?) {}
-            })
-
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, localeTag)
-                putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false)
-                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (sessionWakeMode) 1100L else 1800L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, if (sessionWakeMode) 900L else 1400L)
+        mainHandler.post {
+            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+                callbacks.onListeningError("Speech recognition service not available on this device.", false)
+                return@post
             }
-            recognizer.startListening(intent)
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to start SpeechRecognizer", e)
-            callbacks.onListeningError("Could not start microphone: ${e.localizedMessage}", false)
+            stopListeningInternal()
+            try {
+                val sessionWakeMode = wakeMode
+                val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+                speechRecognizer = recognizer
+                recognizer.setRecognitionListener(object : RecognitionListener {
+                    override fun onReadyForSpeech(params: Bundle?) {
+                        isListening = true
+                        callbacks.onListeningStarted(sessionWakeMode)
+                    }
+
+                    override fun onBeginningOfSpeech() {}
+
+                    override fun onRmsChanged(rmsdB: Float) {
+                        callbacks.onRmsChanged(rmsdB)
+                    }
+
+                    override fun onBufferReceived(buffer: ByteArray?) {}
+
+                    override fun onEndOfSpeech() {
+                        isListening = false
+                    }
+
+                    override fun onError(error: Int) {
+                        isListening = false
+                        val message = when (error) {
+                            SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
+                            SpeechRecognizer.ERROR_NO_MATCH -> "No speech heard."
+                            SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out."
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission needed."
+                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                                "Offline speech pack unavailable. Try typing or install offline voice pack."
+                            else -> "Voice error ($error)."
+                        }
+                        val restart = currentWakeMode &&
+                            error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS &&
+                            error != SpeechRecognizer.ERROR_AUDIO
+                        callbacks.onListeningError(message, restart)
+                    }
+
+                    override fun onResults(results: Bundle?) {
+                        isListening = false
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        val text = matches?.firstOrNull().orEmpty().trim()
+                        if (text.isNotEmpty()) {
+                            callbacks.onFinalText(text, sessionWakeMode)
+                        } else {
+                            callbacks.onListeningError("No speech heard.", sessionWakeMode)
+                        }
+                    }
+
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        val partial = partialResults
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            ?.firstOrNull().orEmpty()
+                        if (partial.isNotBlank()) callbacks.onPartialText(partial)
+                    }
+
+                    override fun onEvent(eventType: Int, params: Bundle?) {}
+                })
+
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.speechLocaleTag)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language.speechLocaleTag)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, if (sessionWakeMode) 900L else 1400L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, if (sessionWakeMode) 750L else 1100L)
+                }
+                recognizer.startListening(intent)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to start SpeechRecognizer", e)
+                callbacks.onListeningError("Could not start microphone: ${e.localizedMessage}", false)
+            }
         }
     }
 
@@ -524,7 +453,7 @@ class GoldyVoiceController(
             .replace(Regex("\\s+"), " ")
             .replace(Regex("[,.]{2,}"), ".")
             .trim()
-            .take(600)
+            .take(2400)
     }
 
     /**
@@ -534,7 +463,6 @@ class GoldyVoiceController(
      */
     fun playGeneratedAudio(bytes: ByteArray, mimeType: String, fallbackText: String? = null) {
         mainHandler.post {
-            onBeforeAppVoice?.invoke()
             // Always release SpeechRecognizer before playback so Android exits voice-comm audio mode
             stopListeningInternal()
             stopPlaybackOnly()
@@ -745,16 +673,11 @@ class GoldyVoiceController(
 
     fun speak(text: String) {
         mainHandler.post {
-            onBeforeAppVoice?.invoke()
-            speakDelayRunnable?.let { mainHandler.removeCallbacks(it) }
-            speakDelayRunnable = null
-            val wasMicActive = isListening || speechRecognizer != null
-            // Release mic before speaking so ColorOS/Android exits voice-comm audio routing cleanly
+            // Release mic before speaking so TTS doesn't route through voice-comm/echo-cancel path
             stopListeningInternal()
             stopPlaybackOnly()
             if (!ttsReady) {
-                // Queue instead of silently dropping speech before TTS finishes initializing
-                pendingSpeechText = text
+                abandonAudioFocus()
                 callbacks.onSpeakingStateChanged(false)
                 return@post
             }
@@ -764,38 +687,66 @@ class GoldyVoiceController(
                 callbacks.onSpeakingStateChanged(false)
                 return@post
             }
-            val delayMs = if (wasMicActive) 180L else 0L
-            val task = Runnable {
-                speakDelayRunnable = null
-                if (configDirty) {
-                    applyTtsConfig()
-                }
-                requestAudioFocus()
-                ttsSpeaking = true
+            if (configDirty) {
+                applyTtsConfig()
+            }
+            requestAudioFocus()
+
+            val chunks = splitIntoSpeechChunks(naturalSpeech)
+            if (chunks.isEmpty()) {
+                abandonAudioFocus()
+                callbacks.onSpeakingStateChanged(false)
+                return@post
+            }
+
+            val batchId = System.currentTimeMillis()
+            var anyQueued = false
+            for (i in chunks.indices) {
+                val chunk = chunks[i]
+                val isLast = (i == chunks.lastIndex)
+                val queueMode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+                val tag = if (isLast) "goldy_${batchId}_${i}_final" else "goldy_${batchId}_${i}"
                 val result = runCatching {
-                    tts?.speak(naturalSpeech, TextToSpeech.QUEUE_FLUSH, null, "goldy_${System.currentTimeMillis()}")
+                    tts?.speak(chunk, queueMode, null, tag)
                 }.getOrNull()
-                if (result == null || result == TextToSpeech.ERROR) {
-                    ttsSpeaking = false
-                    abandonAudioFocus()
-                    callbacks.onSpeakingStateChanged(false)
+                if (result != null && result != TextToSpeech.ERROR) {
+                    anyQueued = true
                 }
             }
-            if (delayMs > 0L) {
-                speakDelayRunnable = task
-                mainHandler.postDelayed(task, delayMs)
-            } else {
-                task.run()
+            if (!anyQueued) {
+                abandonAudioFocus()
+                callbacks.onSpeakingStateChanged(false)
             }
         }
     }
 
+    private fun splitIntoSpeechChunks(text: String): List<String> {
+        val rawSentences = text.split(Regex("(?<=[.!?\\n])\\s+"))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+
+        val result = mutableListOf<String>()
+        for (sentence in rawSentences) {
+            if (sentence.length <= 150) {
+                result.add(sentence)
+            } else {
+                val parts = sentence.split(Regex("(?<=,)\\s+"))
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                if (parts.size > 1) {
+                    result.addAll(parts)
+                } else {
+                    result.add(sentence.take(150))
+                    val rem = sentence.drop(150).trim()
+                    if (rem.isNotEmpty()) result.add(rem)
+                }
+            }
+        }
+        return if (result.isEmpty()) listOf(text) else result
+    }
+
     fun stopSpeaking() {
         mainHandler.post {
-            speakDelayRunnable?.let { mainHandler.removeCallbacks(it) }
-            speakDelayRunnable = null
-            pendingSpeechText = null
-            ttsSpeaking = false
             stopPlaybackOnly()
             runCatching { tts?.stop() }
             abandonAudioFocus()

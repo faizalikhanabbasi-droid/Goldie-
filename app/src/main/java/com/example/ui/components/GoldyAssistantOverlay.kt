@@ -1,13 +1,23 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,54 +27,75 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PresentToAll
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.StopScreenShare
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.sp
 import com.example.data.AssistantSettings
 import com.example.data.VoiceListenState
 import com.example.data.local.ChatMessageEntity
+import com.example.engine.LiveScreenShareState
+import com.example.engine.SquadAgentId
+import com.example.engine.SquadUiState
+import com.example.ui.theme.EmeraldReady
 import com.example.ui.theme.GoldAccent
-import com.example.ui.theme.GothicDisplayFontFamily
 import com.example.ui.theme.PureBlack
 import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SkyInfo
+
+private val GeminiBlue = Color(0xFF4285F4)
+private val GeminiViolet = Color(0xFF9B72CB)
+private val GeminiRose = Color(0xFFD96570)
+private val GeminiCyan = Color(0xFF38BDF8)
 
 /**
- * Floating Gemini-style voice overlay that rises from the bottom when "Hey Goldy"
- * triggers or Goldy is launched via Android's Digital Assistant gesture.
+ * Floating Google Gemini-style overlay for Goldy (Chief Manager) & her 4-agent squad
+ * (JARVIS, FRIDAY, ULTRON, VISION), with continuous live screen sharing that stays open
+ * until the user explicitly stops it.
  */
 @Composable
 fun GoldyAssistantOverlay(
@@ -75,21 +106,48 @@ fun GoldyAssistantOverlay(
     partialTranscript: String,
     streamingReply: String?,
     latestGoldyMessage: ChatMessageEntity?,
+    squadState: SquadUiState = SquadUiState(),
+    screenShareState: LiveScreenShareState = LiveScreenShareState(),
+    onToggleScreenShare: () -> Unit = {},
+    onSelectAgent: (SquadAgentId) -> Unit = {},
+    onRunVisionAudit: () -> Unit = {},
+    onSubmitQuickPrompt: (String) -> Unit = {},
     onMicOrStopClick: () -> Unit,
     onReplayLatest: () -> Unit,
     onOpenFullChat: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val infinite = rememberInfiniteTransition(label = "goldy_overlay_pulse")
+    val infinite = rememberInfiniteTransition(label = "gemini_overlay_glow")
     val pulse by infinite.animateFloat(
-        initialValue = 0.35f,
+        initialValue = 0.45f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900),
+            animation = tween(durationMillis = 1050),
             repeatMode = RepeatMode.Reverse
         ),
         label = "glow_pulse"
+    )
+    val sweep by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "border_sweep"
+    )
+
+    var quickInput by remember { mutableStateOf("") }
+
+    val activeAgent = squadState.activeAgent
+    val borderBrush = Brush.horizontalGradient(
+        colors = listOf(
+            GeminiBlue.copy(alpha = 0.65f + 0.3f * sweep),
+            GeminiViolet.copy(alpha = 0.85f),
+            GeminiRose.copy(alpha = 0.6f + 0.35f * (1f - sweep)),
+            activeAgent.accentColor.copy(alpha = 0.85f)
+        )
     )
 
     AnimatedVisibility(
@@ -101,176 +159,307 @@ fun GoldyAssistantOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.62f))
-                .clickable(onClick = onDismiss),
+                // Lighter scrim when live screen share is active so the screen behind stays clear
+                .background(
+                    if (screenShareState.isSharing) Color.Black.copy(alpha = 0.28f)
+                    else Color.Black.copy(alpha = 0.56f)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             contentAlignment = Alignment.BottomCenter
         ) {
             AnimatedVisibility(
                 visible = visible,
-                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
-                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut()
+                enter = slideInVertically(initialOffsetY = { it / 2 }) + scaleIn(initialScale = 0.94f) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it / 2 }) + scaleOut(targetScale = 0.94f) + fadeOut()
             ) {
-                val activeGlowAlpha = when (voiceState) {
-                    is VoiceListenState.ActiveListening -> (0.45f + rmsLevel * 0.5f).coerceIn(0.45f, 1f)
-                    is VoiceListenState.Speaking, is VoiceListenState.Processing -> pulse
-                    else -> 0.32f
-                }
-                val glowColor = when (voiceState) {
-                    is VoiceListenState.ActiveListening -> PureWhite
-                    is VoiceListenState.Speaking -> GoldAccent
-                    is VoiceListenState.Processing -> SkyInfo
-                    else -> PureWhite.copy(alpha = 0.5f)
-                }
-
                 Surface(
-                    shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-                    color = Color(0xFF0A0A0D),
-                    tonalElevation = 0.dp,
+                    shape = RoundedCornerShape(30.dp),
+                    color = Color(0xF511131A),
+                    tonalElevation = 8.dp,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 600.dp)
+                        .widthIn(max = 580.dp)
+                        .shadow(24.dp, RoundedCornerShape(30.dp), ambientColor = GeminiBlue, spotColor = GeminiViolet)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {}
                         )
-                        .border(
-                            width = 1.5.dp,
-                            brush = Brush.horizontalGradient(
-                                listOf(
-                                    glowColor.copy(alpha = activeGlowAlpha * 0.4f),
-                                    glowColor.copy(alpha = activeGlowAlpha),
-                                    GoldAccent.copy(alpha = activeGlowAlpha * 0.7f)
-                                )
-                            ),
-                            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
-                        )
+                        .border(width = 2.dp, brush = borderBrush, shape = RoundedCornerShape(30.dp))
                         .testTag("goldy_assistant_overlay")
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // Top drag handle
+                        // Top Gemini floating handle bar
                         Box(
                             modifier = Modifier
-                                .width(42.dp)
+                                .width(44.dp)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(50))
-                                .background(PureWhite.copy(alpha = 0.25f))
+                                .background(
+                                    Brush.horizontalGradient(listOf(GeminiBlue, GeminiViolet, GoldAccent))
+                                )
                         )
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
 
-                        // Header row: G mark + Goldy + Mood pill + Close
+                        // Header: Sparkle + Goldy Manager + Vision badge + Screen Share / Minimize / Close
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            GoldyLogoMark(size = 34.dp, cornerRadius = 10.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(listOf(GeminiBlue, GeminiViolet, activeAgent.accentColor))
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = "Goldy Floating AI",
+                                    tint = PureWhite,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = if (activeAgent == SquadAgentId.GOLDY) "Goldy" else "Goldy → ${activeAgent.displayName}",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = PureWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
-                                    text = "Goldy",
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontFamily = GothicDisplayFontFamily
-                                    ),
-                                    color = PureWhite
-                                )
-                                Text(
-                                    text = when (voiceState) {
-                                        is VoiceListenState.ActiveListening -> "Listening to ${settings.userName}…"
-                                        is VoiceListenState.Processing -> "Thinking…"
-                                        is VoiceListenState.Speaking -> "Speaking…"
-                                        is VoiceListenState.Error -> voiceState.message
-                                        else -> "Hi ${settings.userName}, how can I help?"
+                                    text = when {
+                                        screenShareState.isSharing -> "LIVE SCREEN • ${screenShareState.formattedDuration} • FRIDAY watching"
+                                        voiceState is VoiceListenState.ActiveListening -> "Listening to ${settings.userName}…"
+                                        voiceState is VoiceListenState.Processing -> "${activeAgent.displayName} working…"
+                                        voiceState is VoiceListenState.Speaking -> "Speaking…"
+                                        voiceState is VoiceListenState.Error -> voiceState.message
+                                        else -> "${activeAgent.roleTitle} ready"
                                     },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = glowColor,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (screenShareState.isSharing) EmeraldReady else activeAgent.accentColor,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            StatusPill(
-                                label = settings.voiceTone.displayName.uppercase(),
-                                accentColor = GoldAccent
-                            )
+
+                            // Vision quick audit button
+                            IconButton(
+                                onClick = onRunVisionAudit,
+                                modifier = Modifier.testTag("overlay_vision_audit_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.BugReport,
+                                    contentDescription = "Run Vision Bug Audit",
+                                    tint = if (squadState.visionBugCount > 0) Color(0xFFFB7185) else EmeraldReady,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            // Minimize (keeps Screen Share active!)
                             IconButton(
                                 onClick = onDismiss,
                                 modifier = Modifier.testTag("overlay_close_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Close voice overlay",
-                                    tint = PureWhite.copy(alpha = 0.78f)
+                                    imageVector = if (screenShareState.isSharing) Icons.Default.KeyboardArrowDown else Icons.Default.Close,
+                                    contentDescription = if (screenShareState.isSharing) "Minimize while screen sharing" else "Close overlay",
+                                    tint = PureWhite.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
 
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(10.dp))
 
-                        // Gemini-style 5-bar reactive waveform
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.height(44.dp)
+                        // Live Screen Share control banner (Persistent — never drops after 1s)
+                        Surface(
+                            onClick = onToggleScreenShare,
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (screenShareState.isSharing) EmeraldReady.copy(alpha = 0.14f) else PureWhite.copy(alpha = 0.06f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(
+                                    width = 1.dp,
+                                    color = if (screenShareState.isSharing) EmeraldReady.copy(alpha = 0.7f) else PureWhite.copy(alpha = 0.14f),
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                .testTag("overlay_screen_share_toggle")
                         ) {
-                            val heights = listOf(0.55f, 0.85f, 1.0f, 0.85f, 0.55f)
-                            heights.forEachIndexed { idx, weight ->
-                                val level = when (voiceState) {
-                                    is VoiceListenState.ActiveListening -> (0.25f + rmsLevel * 0.9f) * weight
-                                    is VoiceListenState.Speaking, is VoiceListenState.Processing -> {
-                                        val shifted = if (idx % 2 == 0) pulse else (1.3f - pulse)
-                                        (0.32f + shifted * 0.52f) * weight
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (screenShareState.isSharing && screenShareState.lastFrameBitmap != null) {
+                                    Image(
+                                        bitmap = screenShareState.lastFrameBitmap.asImageBitmap(),
+                                        contentDescription = "Live screen preview",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(width = 34.dp, height = 46.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .border(1.dp, EmeraldReady, RoundedCornerShape(6.dp))
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                } else {
+                                    Icon(
+                                        imageVector = if (screenShareState.isSharing) Icons.Default.StopScreenShare else Icons.Default.PresentToAll,
+                                        contentDescription = null,
+                                        tint = if (screenShareState.isSharing) EmeraldReady else GeminiCyan,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (screenShareState.isSharing) {
+                                            "Screen Sharing LIVE (${screenShareState.formattedDuration})"
+                                        } else {
+                                            "Share Screen Live with Goldy & FRIDAY"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (screenShareState.isSharing) EmeraldReady else PureWhite,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (screenShareState.isSharing) {
+                                            "${screenShareState.framesCaptured} frames • ${screenShareState.statusNote}"
+                                        } else {
+                                            "Continuous stream — stays ON until you tap Stop"
+                                        },
+                                        fontSize = 11.sp,
+                                        color = PureWhite.copy(alpha = 0.7f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                StatusPill(
+                                    label = if (screenShareState.isSharing) "STOP" else "SHARE",
+                                    accentColor = if (screenShareState.isSharing) Color(0xFFFB7185) else GeminiCyan
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
+                        // 5-member Agent Squad switcher (Goldy Manager + 4 AI Specialists)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SquadAgentId.entries.forEach { agent ->
+                                val selected = agent == activeAgent
+                                Surface(
+                                    onClick = { onSelectAgent(agent) },
+                                    shape = RoundedCornerShape(50),
+                                    color = if (selected) agent.accentColor.copy(alpha = 0.22f) else PureWhite.copy(alpha = 0.06f),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .border(
+                                            width = if (selected) 1.2.dp else 1.dp,
+                                            color = if (selected) agent.accentColor else PureWhite.copy(alpha = 0.14f),
+                                            shape = RoundedCornerShape(50)
+                                        )
+                                        .testTag("overlay_agent_${agent.code.lowercase()}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(agent.accentColor)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = agent.code,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) agent.accentColor else PureWhite.copy(alpha = 0.85f)
+                                        )
                                     }
-                                    else -> 0.22f * weight
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        // Reactive Gemini waveform
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            val colors = listOf(GeminiBlue, GeminiViolet, GoldAccent, GeminiRose, GeminiCyan)
+                            val weights = listOf(0.55f, 0.85f, 1.0f, 0.85f, 0.55f)
+                            weights.forEachIndexed { idx, w ->
+                                val lvl = when (voiceState) {
+                                    is VoiceListenState.ActiveListening -> (0.28f + rmsLevel * 0.9f) * w
+                                    is VoiceListenState.Speaking, is VoiceListenState.Processing -> {
+                                        val wave = if (idx % 2 == 0) pulse else (1.4f - pulse)
+                                        (0.32f + wave * 0.52f) * w
+                                    }
+                                    else -> if (screenShareState.isSharing) (0.25f + 0.35f * pulse) * w else 0.22f * w
                                 }.coerceIn(0.18f, 1f)
                                 Box(
                                     modifier = Modifier
-                                        .width(6.dp)
-                                        .height((42.dp * level))
+                                        .width(5.dp)
+                                        .height(32.dp * lvl)
                                         .clip(RoundedCornerShape(50))
-                                        .background(if (idx == 2) GoldAccent else glowColor)
+                                        .background(colors[idx])
                                 )
                             }
                         }
 
-                        Spacer(Modifier.height(14.dp))
-
-                        // Live partial transcript or reply card
-                        val replyText = streamingReply?.takeIf { it.isNotBlank() }
-                            ?: latestGoldyMessage?.text
-                        if (partialTranscript.isNotBlank()) {
-                            Text(
-                                text = "\"$partialTranscript\"",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = PureWhite,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else if (!replyText.isNullOrBlank()) {
+                        // Live transcript or latest manager/agent reply
+                        val replyText = streamingReply?.takeIf { it.isNotBlank() } ?: latestGoldyMessage?.text
+                        if (partialTranscript.isNotBlank() || !replyText.isNullOrBlank()) {
+                            Spacer(Modifier.height(10.dp))
                             Surface(
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = PureWhite.copy(alpha = 0.06f),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .border(1.dp, PureWhite.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
+                                    .border(1.dp, PureWhite.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = replyText,
-                                        style = MaterialTheme.typography.bodyLarge,
+                                        text = if (partialTranscript.isNotBlank()) "\"$partialTranscript\"" else replyText.orEmpty(),
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = PureWhite,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(max = 180.dp)
-                                            .verticalScroll(rememberScrollState())
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    if (latestGoldyMessage != null && streamingReply.isNullOrBlank()) {
+                                    if (latestGoldyMessage != null && streamingReply.isNullOrBlank() && partialTranscript.isBlank()) {
                                         IconButton(
                                             onClick = onReplayLatest,
                                             modifier = Modifier.testTag("overlay_replay_button")
@@ -287,43 +476,188 @@ fun GoldyAssistantOverlay(
                             }
                         }
 
-                        Spacer(Modifier.height(18.dp))
+                        Spacer(Modifier.height(12.dp))
 
-                        // Bottom action bar: Open Chat + Big glowing Mic/Stop button
+                        // Gemini floating bottom input bar: text ask + open chat + glowing Mic/Stop
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedButton(
-                                onClick = onOpenFullChat,
+                            OutlinedTextField(
+                                value = quickInput,
+                                onValueChange = { quickInput = it },
+                                placeholder = {
+                                    Text(
+                                        text = "Ask ${activeAgent.displayName}…",
+                                        fontSize = 13.sp,
+                                        color = PureWhite.copy(alpha = 0.55f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
+                                singleLine = true,
                                 shape = RoundedCornerShape(50),
-                                modifier = Modifier.testTag("overlay_open_chat_button")
-                            ) {
-                                Text("Open Chat", color = PureWhite)
-                            }
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedTextColor = PureWhite,
+                                    unfocusedTextColor = PureWhite,
+                                    focusedContainerColor = PureWhite.copy(alpha = 0.08f),
+                                    unfocusedContainerColor = PureWhite.copy(alpha = 0.06f),
+                                    focusedBorderColor = activeAgent.accentColor,
+                                    unfocusedBorderColor = PureWhite.copy(alpha = 0.16f)
+                                ),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                keyboardActions = KeyboardActions(
+                                    onSend = {
+                                        val txt = quickInput.trim()
+                                        if (txt.isNotEmpty()) {
+                                            onSubmitQuickPrompt(txt)
+                                            quickInput = ""
+                                        }
+                                    }
+                                ),
+                                trailingIcon = {
+                                    if (quickInput.isNotBlank()) {
+                                        IconButton(
+                                            onClick = {
+                                                val txt = quickInput.trim()
+                                                if (txt.isNotEmpty()) {
+                                                    onSubmitQuickPrompt(txt)
+                                                    quickInput = ""
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("overlay_send_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.Send,
+                                                contentDescription = "Send prompt",
+                                                tint = activeAgent.accentColor,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("overlay_quick_input")
+                            )
+
                             val showStop = voiceState is VoiceListenState.ActiveListening ||
                                 voiceState is VoiceListenState.Speaking
                             IconButton(
                                 onClick = onMicOrStopClick,
                                 modifier = Modifier
-                                    .size(58.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .size(52.dp)
                                     .clip(CircleShape)
-                                    .background(if (showStop) GoldAccent else PureWhite)
+                                    .background(
+                                        if (showStop) {
+                                            Brush.linearGradient(listOf(GoldAccent, GeminiRose))
+                                        } else {
+                                            Brush.linearGradient(listOf(GeminiBlue, GeminiViolet))
+                                        }
+                                    )
                                     .testTag("overlay_mic_button")
                             ) {
                                 Icon(
                                     imageVector = if (showStop) Icons.Default.Stop else Icons.Default.Mic,
                                     contentDescription = if (showStop) "Stop" else "Speak to Goldy",
-                                    tint = PureBlack,
-                                    modifier = Modifier.size(26.dp)
+                                    tint = if (showStop) PureBlack else PureWhite,
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
                         }
-                        Spacer(Modifier.height(8.dp))
+
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = "Open Full Workspace",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = PureWhite.copy(alpha = 0.7f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable(onClick = onOpenFullChat)
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                                    .testTag("overlay_open_chat_button")
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Compact floating Gemini pill shown when the overlay is minimized
+ * so Live Screen Share stays visibly active and re-openable in 1 tap.
+ */
+@Composable
+fun FloatingGeminiPill(
+    isScreenSharing: Boolean,
+    shareDuration: String,
+    activeAgent: SquadAgentId,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val infinite = rememberInfiniteTransition(label = "mini_gemini_pill")
+    val glow by infinite.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(950),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "mini_glow"
+    )
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = Color(0xF011131A),
+        tonalElevation = 10.dp,
+        modifier = modifier
+            .shadow(16.dp, RoundedCornerShape(50), ambientColor = GeminiBlue, spotColor = GeminiViolet)
+            .border(
+                width = 1.5.dp,
+                brush = Brush.horizontalGradient(
+                    listOf(
+                        if (isScreenSharing) EmeraldReady.copy(alpha = glow) else GeminiBlue,
+                        GeminiViolet,
+                        activeAgent.accentColor
+                    )
+                ),
+                shape = RoundedCornerShape(50)
+            )
+            .testTag("floating_gemini_pill")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(GeminiBlue, GeminiViolet, activeAgent.accentColor))),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AutoAwesome,
+                    contentDescription = "Open Floating Goldy",
+                    tint = PureWhite,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (isScreenSharing) "LIVE $shareDuration" else "Goldy AI",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isScreenSharing) EmeraldReady else PureWhite
+            )
         }
     }
 }
