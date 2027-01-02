@@ -292,7 +292,7 @@ f 1 2 3 4
             }
         }
 
-        AgentResult(
+        return AgentResult(
             agent = "Nova",
             type = "QA_REVIEW",
             success = issues == 0,
