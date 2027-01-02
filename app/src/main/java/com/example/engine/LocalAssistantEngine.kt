@@ -114,12 +114,13 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
 
     fun detectWakeTargetAgent(input: String): SquadAgentId? {
         val lower = input.trim().lowercase()
-        return when {
-            Regex("""(?iu)\b(jarvis|जार्विस)\b""").containsMatchIn(lower) -> SquadAgentId.JARVIS
-            Regex("""(?iu)\b(friday|फ्राइडे)\b""").containsMatchIn(lower) -> SquadAgentId.FRIDAY
-            Regex("""(?iu)\b(ultron|अल्ट्रॉन)\b""").containsMatchIn(lower) -> SquadAgentId.ULTRON
-            Regex("""(?iu)\b(vision|विजन)\b""").containsMatchIn(lower) -> SquadAgentId.VISION
-            Regex("""(?iu)\b(goldy|goldie|goldi|गोल्डी|गोल्डि)\b""").containsMatchIn(lower) -> SquadAgentId.GOLDY
+        // If Sir says Goldy first, keep Goldy as speaker even if another agent is mentioned later
+        return AiSquadManager.detectExplicitDirectSwitch(input) ?: when {
+            Regex("""(?iu)\b(goldy|goldie|goldi|golde|goalie|गोल्डी|गोल्डि)\b""").containsMatchIn(lower) -> SquadAgentId.GOLDY
+            Regex("""(?iu)^\s*(?:hey|hi|ok|okay|hello)?\s*(jarvis|जार्विस)\b""").containsMatchIn(lower) -> SquadAgentId.JARVIS
+            Regex("""(?iu)^\s*(?:hey|hi|ok|okay|hello)?\s*(friday|फ्राइडे)\b""").containsMatchIn(lower) -> SquadAgentId.FRIDAY
+            Regex("""(?iu)^\s*(?:hey|hi|ok|okay|hello)?\s*(ultron|अल्ट्रॉन)\b""").containsMatchIn(lower) -> SquadAgentId.ULTRON
+            Regex("""(?iu)^\s*(?:hey|hi|ok|okay|hello)?\s*(vision|विजन)\b""").containsMatchIn(lower) -> SquadAgentId.VISION
             else -> null
         }
     }
@@ -132,6 +133,7 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             "hey goldy",
             "hey goldie",
             "hey goldi",
+            "hey golde",
             "hey goalie",
             "hey goli",
             "hey gold",
@@ -142,6 +144,9 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             "he goldie",
             "hay goldy",
             "a goldy",
+            "o goldy",
+            "sun goldy",
+            "suno goldy",
             "hello goldy",
             "hello goldie",
             "ok goldy",
@@ -166,7 +171,10 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             "goldy",
             "goldie",
             "goldi",
+            "golde",
             "goalie",
+            "gold d",
+            "go dee",
             "jarvis",
             "friday",
             "ultron",
@@ -174,6 +182,7 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             "हे गोल्डी",
             "हाय गोल्डी",
             "ओके गोल्डी",
+            "सुनो गोल्डी",
             "गोल्डी",
             "गोल्डि",
             "हे जार्विस",
@@ -1215,6 +1224,32 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
             )
         }
 
+        if (containsAny(
+                lower,
+                "voice automation",
+                "hands free",
+                "hands-free",
+                "auto voice",
+                "continuous voice",
+                "wake word on",
+                "voice activation on",
+                "ek bar mein voice"
+            )
+        ) {
+            return LocalCommandOutcome(
+                handled = true,
+                reply = localized(
+                    language,
+                    "Voice automation is ON, $userName Sir! Just say 'Hey Goldy' once and speak directly — I'm handling everything.",
+                    "जी $userName सर, वॉयस ऑटोमेशन चालू है! बस एक बार 'हे गोल्डी' बोलिए और काम बताइए।",
+                    "Ji $userName Sir, Voice Automation ON hai! Ek baar 'Hey Goldy' boliye aur seedha kaam bataiye — main ready hoon."
+                ),
+                engineBadge = "AUTO",
+                actionLabel = "Voice Auto ON",
+                openSubScreen = "ENABLE_VOICE_AUTOMATION"
+            )
+        }
+
         return LocalCommandOutcome(handled = false, reply = "")
     }
 
@@ -1247,6 +1282,9 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
                 }
             }
         }
+
+        // First-principles Offline Logical Thinking Engine
+        LogicalThinkingEngine.tryReasonOffline(q, userName, language)?.let { return it }
 
         val base = if (isHybrid) {
             localized(

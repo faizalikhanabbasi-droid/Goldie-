@@ -189,8 +189,12 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
         tts = TextToSpeech(this, this)
         // Ensure only one Goldy mic/TTS owner at any instant
         GoldyVoiceController.onBeforeAppVoice = {
-            pauseWakeListenerOnly()
-            runCatching { tts?.stop() }
+            mainHandler.post {
+                cancelAutoRelisten()
+                pauseWakeListenerOnly()
+                isSpeaking = false
+                runCatching { tts?.stop() }
+            }
         }
 
         createNotificationChannel()
@@ -407,25 +411,36 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                     .build()
             )
         }
-        val locale = Locale.forLanguageTag(cfg.language.ttsLocaleTag)
-        val res = engine.setLanguage(locale)
-        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-            val fb = engine.setLanguage(Locale.forLanguageTag("en-IN"))
-            if (fb == TextToSpeech.LANG_MISSING_DATA || fb == TextToSpeech.LANG_NOT_SUPPORTED) {
-                engine.setLanguage(Locale.US)
+        val exactVoice = if (!cfg.preferredSystemVoice.equals("Auto", ignoreCase = true)) {
+            runCatching { engine.voices?.firstOrNull { it.name == cfg.preferredSystemVoice } }.getOrNull()
+        } else null
+
+        if (exactVoice != null) {
+            runCatching {
+                engine.setLanguage(exactVoice.locale)
+                engine.voice = exactVoice
             }
-        }
-        // Prefer locally installed voice so overlay replies speak immediately offline
-        runCatching {
-            val offlineVoice = engine.voices
-                ?.filter { !it.isNetworkConnectionRequired && it.locale.language.equals(locale.language, true) }
-                ?.maxByOrNull { v ->
-                    val n = v.name.lowercase()
-                    v.quality +
-                        (if (n.contains("natural") || n.contains("neural") || n.contains("wavenet")) 300 else 0) +
-                        (if (n.contains("female") || n.contains("-x-enc") || n.contains("-x-ena") || n.contains("-x-hia")) 180 else 0)
+        } else {
+            val locale = Locale.forLanguageTag(cfg.language.ttsLocaleTag)
+            val res = engine.setLanguage(locale)
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                val fb = engine.setLanguage(Locale.forLanguageTag("en-IN"))
+                if (fb == TextToSpeech.LANG_MISSING_DATA || fb == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    engine.setLanguage(Locale.US)
                 }
-            if (offlineVoice != null) engine.voice = offlineVoice
+            }
+            // Prefer locally installed voice so overlay replies speak immediately offline
+            runCatching {
+                val offlineVoice = engine.voices
+                    ?.filter { !it.isNetworkConnectionRequired && it.locale.language.equals(locale.language, true) }
+                    ?.maxByOrNull { v ->
+                        val n = v.name.lowercase()
+                        v.quality +
+                            (if (n.contains("natural") || n.contains("neural") || n.contains("wavenet")) 300 else 0) +
+                            (if (n.contains("female") || n.contains("-x-enc") || n.contains("-x-ena") || n.contains("-x-hia")) 180 else 0)
+                    }
+                if (offlineVoice != null) engine.voice = offlineVoice
+            }
         }
         engine.setSpeechRate(cfg.speechRate)
         engine.setPitch(cfg.speechPitch)
@@ -1039,6 +1054,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
 
     private fun startListening(wakeMode: Boolean = false) {
         if (isSpeaking || VoiceEchoGuard.isSpeakingNow) return
+        if (wakeMode && isAppInForeground) return
         // Release main app's recognizer/TTS before opening the overlay mic
         if (!wakeMode) {
             GoldyVoiceController.releaseActiveVoiceHardware()
@@ -1144,11 +1160,21 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                         isListening = false
                         wakeConsecutiveErrors = 0
                         activeConsecutiveErrors = 0
-                        val spoken = results
+                        val matches = results
                             ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?.firstOrNull()
-                            ?.trim()
                             .orEmpty()
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                        val spoken = if (sessionWakeMode && matches.size > 1) {
+                            matches.firstOrNull { cand ->
+                                val lc = cand.lowercase()
+                                lc.contains("gold") || lc.contains("गोल्ड") ||
+                                    lc.contains("jarvis") || lc.contains("friday") ||
+                                    lc.contains("ultron") || lc.contains("vision")
+                            } ?: matches.firstOrNull().orEmpty()
+                        } else {
+                            matches.firstOrNull().orEmpty()
+                        }
                         // Anti-echo shield: ignore Goldy's own voice picked up by the mic
                         if (spoken.isNotBlank() && VoiceEchoGuard.isSelfEcho(spoken)) {
                             if (sessionWakeMode) {
@@ -1360,15 +1386,17 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             return
         }
 
-        // 4. Real-time web search power for Goldy, Jarvis, Ultron, Friday & Vision inside the floating orb!
-        val wakeTarget = localEngine.detectWakeTargetAgent(command) ?: AiSquadManager.routeTask(effective)
-        if (InternetExplorerService.shouldSearchWeb(effective, wakeTarget)) {
+        // 4. Single-Voice Coordinator: Goldy handles & delegates unless Sir explicitly called another specialist
+        val explicitTarget = AiSquadManager.detectExplicitDirectSwitch(command) ?: localEngine.detectWakeTargetAgent(command)
+        val wakeTarget = explicitTarget ?: SquadAgentId.GOLDY
+        val searchSpecialist = AiSquadManager.routeTask(effective, wakeTarget)
+        if (InternetExplorerService.shouldSearchWeb(effective, searchSpecialist)) {
             statusTextView?.text = "${wakeTarget.displayName} • Searching live web…"
             replyTextView?.text = "Real-time web search chal raha hai for \"${effective.take(60)}\"…"
             serviceScope.launch {
                 val bundle = InternetExplorerService.searchLiveWebForAgent(
                     rawQuery = effective,
-                    agent = wakeTarget,
+                    agent = searchSpecialist,
                     preferHindi = cfg.language == AssistantLanguage.HINDI,
                     maxResults = 3
                 )
@@ -1400,7 +1428,7 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
             return
         }
 
-        // 5. Default offline Goldy smart engine
+        // 5. Default offline Goldy smart + logical engine
         val outcome = localEngine.tryExecuteLocalCommand(
             rawQuery = effective,
             userName = cfg.userName,
@@ -1420,7 +1448,12 @@ class GoldyFloatingOverlayService : Service(), TextToSpeech.OnInitListener {
                 voiceTone = cfg.voiceTone
             )
         }
-        showAndSpeak(reply, "${wakeTarget.displayName} • Liquid Smart AI")
+        val badgeNote = if (wakeTarget == SquadAgentId.GOLDY && searchSpecialist != SquadAgentId.GOLDY) {
+            "Goldy → ${searchSpecialist.displayName}"
+        } else {
+            "${wakeTarget.displayName} • Smart AI"
+        }
+        showAndSpeak(reply, badgeNote)
     }
 
     private fun showAndSpeak(reply: String, badge: String) {

@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: write
 
@@ -20,7 +21,17 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-          cache: gradle
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Cache Android SDK Platform 37
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}/platforms/android-37
+          key: android-sdk-37-${{ runner.os }}
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
@@ -63,7 +74,12 @@ jobs:
 
       - name: Build Debug APK
         run: |
-          ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug \
+            --no-daemon \
+            --max-workers=2 \
+            -Dorg.gradle.jvmargs="-Xmx3072m -XX:+UseParallelGC" \
+            --console=plain \
+            --stacktrace
           mkdir -p release-out
           cp app/build/outputs/apk/debug/app-debug.apk release-out/Goldy-Assistant.apk
 

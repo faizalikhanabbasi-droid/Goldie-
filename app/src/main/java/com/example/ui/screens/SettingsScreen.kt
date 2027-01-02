@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -55,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,22 +66,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.data.AppThemeStyle
 import com.example.data.AssistantLanguage
 import com.example.data.AssistantSettings
+import com.example.data.DeviceTtsVoiceInfo
 import com.example.data.EngineMode
+import com.example.data.GeminiStudioVoice
 import com.example.data.VoiceTone
 import com.example.engine.DataPackStatus
 import com.example.ui.components.GoldyLogoMark
 import com.example.ui.components.StatusPill
+import com.example.ui.theme.CreamBg
+import com.example.ui.theme.CreamPrimary
+import com.example.ui.theme.CreamSecondary
 import com.example.ui.theme.EmeraldReady
 import com.example.ui.theme.GoldAccent
 import com.example.ui.theme.GothicDisplayFontFamily
+import com.example.ui.theme.LocalGoldyGlass
 import com.example.ui.theme.PureBlack
 import com.example.ui.theme.PureWhite
+import com.example.ui.theme.SkyAccentBlue
+import com.example.ui.theme.SkyBg
 import com.example.ui.theme.SkyInfo
+import com.example.ui.theme.SkyNavyPrimary
 
 @Composable
 fun SettingsScreen(
@@ -91,12 +105,17 @@ fun SettingsScreen(
     onUpdateGeminiApiKey: (String) -> Unit = {},
     onTestGeminiApiKey: () -> Unit = {},
     onSelectVoiceTone: (VoiceTone) -> Unit = {},
+    onSelectGeminiVoice: (String) -> Unit = {},
+    deviceTtsVoices: List<DeviceTtsVoiceInfo> = emptyList(),
+    onSelectSystemVoice: (String) -> Unit = {},
+    onRefreshDeviceVoices: () -> Unit = {},
     onToggleAiFemaleVoice: (Boolean) -> Unit = {},
     onToggleWakeWord: (Boolean) -> Unit,
     onToggleAutoSpeak: (Boolean) -> Unit,
     onUpdateSpeechRate: (Float) -> Unit,
     onUpdateSpeechPitch: (Float) -> Unit,
     onToggleDarkTheme: (Boolean) -> Unit,
+    onSelectThemeStyle: (AppThemeStyle) -> Unit = {},
     onTestVoice: () -> Unit,
     onOpenSystemTtsSettings: () -> Unit = {},
     isScreenAccessEnabled: Boolean = false,
@@ -204,20 +223,21 @@ fun SettingsScreen(
 
             // Language Selection (EN / HI / Hinglish)
             item(key = "language") {
+                val accent = MaterialTheme.colorScheme.secondary
                 SettingsSectionCard(title = "Language", icon = Icons.Default.Language) {
                     AssistantLanguage.entries.forEach { lang ->
                         val selected = settings.language == lang
                         Surface(
                             onClick = { onSelectLanguage(lang) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) GoldAccent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 4.dp)
                                 .border(
                                     1.dp,
-                                    if (selected) GoldAccent else MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(12.dp)
+                                    if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(14.dp)
                                 )
                                 .testTag("lang_option_${lang.code}")
                         ) {
@@ -235,7 +255,7 @@ fun SettingsScreen(
                                     Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (selected) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = "Selected", tint = GoldAccent)
+                                    Icon(Icons.Default.CheckCircle, contentDescription = "Selected", tint = accent)
                                 }
                             }
                         }
@@ -248,10 +268,10 @@ fun SettingsScreen(
                 SettingsSectionCard(title = "AI Engine Mode", icon = Icons.Outlined.OfflineBolt) {
                     EngineMode.entries.forEach { mode ->
                         val selected = settings.engineMode == mode
-                        val accent = if (mode == EngineMode.OFFLINE_ONLY) EmeraldReady else SkyInfo
+                        val accent = MaterialTheme.colorScheme.secondary
                         Surface(
                             onClick = { onSelectEngineMode(mode) },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -259,7 +279,7 @@ fun SettingsScreen(
                                 .border(
                                     1.dp,
                                     if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(12.dp)
+                                    RoundedCornerShape(14.dp)
                                 )
                                 .testTag("engine_option_${mode.code}")
                         ) {
@@ -428,15 +448,112 @@ fun SettingsScreen(
 
             // Voice & Speech Controls
             item(key = "voice") {
-                SettingsSectionCard(title = "Female Voice & Vocal Tone", icon = Icons.Default.RecordVoiceOver) {
+                val accent = MaterialTheme.colorScheme.secondary
+                SettingsSectionCard(title = "Phone Voices & Vocal Tone", icon = Icons.Default.RecordVoiceOver) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Natural AI Female Voice", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "Uses expressive Gemini studio voice (online) instead of robotic TTS",
+                                text = "Phone Offline Voices (Zero API Key)",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = if (deviceTtsVoices.isEmpty()) {
+                                    "Tap Refresh to load downloaded voices from your phone."
+                                } else {
+                                    "${deviceTtsVoices.size} phone voice(s) ready offline — tap any voice to preview & set."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onRefreshDeviceVoices,
+                            modifier = Modifier.testTag("refresh_device_voices_button")
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Refresh phone voices")
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val isAutoSystem = settings.preferredSystemVoice.equals("Auto", ignoreCase = true) && !settings.useAiFemaleVoice
+                        Surface(
+                            onClick = { onSelectSystemVoice("Auto") },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isAutoSystem) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .border(
+                                    width = if (isAutoSystem) 1.5.dp else 1.dp,
+                                    color = if (isAutoSystem) accent else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .testTag("system_voice_auto")
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                                Text(
+                                    text = "Auto (Best Offline)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = if (isAutoSystem) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isAutoSystem) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Matches Hindi / Hinglish / EN",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        deviceTtsVoices.forEachIndexed { idx, voice ->
+                            val selected = !settings.useAiFemaleVoice &&
+                                settings.preferredSystemVoice == voice.voiceName
+                            Surface(
+                                onClick = { onSelectSystemVoice(voice.voiceName) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .border(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .testTag("system_voice_$idx")
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                                    Text(
+                                        text = voice.languageLabel,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = voice.displayTitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Natural AI Cloud Voice (Optional)", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Uses online Gemini voice when API key is set; OFF = phone offline voice",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -444,8 +561,62 @@ fun SettingsScreen(
                         Switch(
                             checked = settings.useAiFemaleVoice,
                             onCheckedChange = onToggleAiFemaleVoice,
-                            colors = SwitchDefaults.colors(checkedThumbColor = PureBlack, checkedTrackColor = GoldAccent)
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            )
                         )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Gemini Studio Voice (Optional Cloud)",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "Requires Google AI Studio API key when online.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GeminiStudioVoice.entries.forEach { studioVoice ->
+                            val selected = settings.useAiFemaleVoice &&
+                                settings.preferredGeminiVoice.equals(studioVoice.voiceId, ignoreCase = true)
+                            Surface(
+                                onClick = { onSelectGeminiVoice(studioVoice.voiceId) },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .border(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                    .testTag("studio_voice_${studioVoice.voiceId.lowercase()}")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                ) {
+                                    Text(
+                                        text = studioVoice.displayName,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = studioVoice.subtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
                     }
                     Spacer(Modifier.height(12.dp))
                     Text(
@@ -457,15 +628,15 @@ fun SettingsScreen(
                         val selected = settings.voiceTone == tone
                         Surface(
                             onClick = { onSelectVoiceTone(tone) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) GoldAccent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 3.dp)
                                 .border(
                                     1.dp,
-                                    if (selected) GoldAccent else MaterialTheme.colorScheme.outlineVariant,
-                                    RoundedCornerShape(12.dp)
+                                    if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
+                                    RoundedCornerShape(14.dp)
                                 )
                                 .testTag("tone_option_${tone.code}")
                         ) {
@@ -485,7 +656,7 @@ fun SettingsScreen(
                                     )
                                 }
                                 if (selected) {
-                                    Icon(Icons.Default.CheckCircle, contentDescription = "Selected", tint = GoldAccent)
+                                    Icon(Icons.Default.CheckCircle, contentDescription = "Selected", tint = accent)
                                 }
                             }
                         }
@@ -502,7 +673,10 @@ fun SettingsScreen(
                         Switch(
                             checked = settings.wakeWordEnabled,
                             onCheckedChange = onToggleWakeWord,
-                            colors = SwitchDefaults.colors(checkedThumbColor = PureBlack, checkedTrackColor = GoldAccent)
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            )
                         )
                     }
                     Spacer(Modifier.height(10.dp))
@@ -517,7 +691,10 @@ fun SettingsScreen(
                         Switch(
                             checked = settings.autoSpeakEnabled,
                             onCheckedChange = onToggleAutoSpeak,
-                            colors = SwitchDefaults.colors(checkedThumbColor = PureBlack, checkedTrackColor = GoldAccent)
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            )
                         )
                     }
                     Spacer(Modifier.height(12.dp))
@@ -526,32 +703,35 @@ fun SettingsScreen(
                         value = settings.speechRate,
                         onValueChange = onUpdateSpeechRate,
                         valueRange = 0.6f..1.6f,
-                        colors = SliderDefaults.colors(thumbColor = GoldAccent, activeTrackColor = GoldAccent)
+                        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
                     )
                     Text("Offline Voice Pitch: %.1fx".format(settings.speechPitch), style = MaterialTheme.typography.bodySmall)
                     Slider(
                         value = settings.speechPitch,
                         onValueChange = onUpdateSpeechPitch,
                         valueRange = 0.6f..1.5f,
-                        colors = SliderDefaults.colors(thumbColor = GoldAccent, activeTrackColor = GoldAccent)
+                        colors = SliderDefaults.colors(thumbColor = accent, activeTrackColor = accent)
                     )
                     Spacer(Modifier.height(6.dp))
                     Button(
                         onClick = onTestVoice,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("test_voice_button")
                     ) {
                         Icon(Icons.Default.Hearing, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Test ${settings.voiceTone.displayName} Female Voice")
+                        Text("Test Phone Voice (${settings.voiceTone.displayName})")
                     }
                     Spacer(Modifier.height(8.dp))
                     OutlinedButton(
                         onClick = onOpenSystemTtsSettings,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("open_tts_settings_button")
@@ -562,7 +742,7 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Tip: Say \"flirty mode\", \"angry mode\", \"polite mode\", or \"normal mode\" anytime to switch Goldy's female voice tone!",
+                        text = "Tip: Say \"flirty mode\", \"angry mode\", \"polite mode\", or \"normal mode\" anytime to switch Goldy's voice tone!",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -580,8 +760,11 @@ fun SettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = onOpenDefaultAssistantSettings,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("set_default_assistant_button")
@@ -643,24 +826,28 @@ fun SettingsScreen(
                         Switch(
                             checked = settings.floatingOverlayEnabled && canDrawOverlay,
                             onCheckedChange = onToggleFloatingOverlay,
-                            colors = SwitchDefaults.colors(checkedThumbColor = PureBlack, checkedTrackColor = GoldAccent),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            ),
                             modifier = Modifier.testTag("floating_overlay_switch")
                         )
                     }
                     if (!canDrawOverlay) {
+                        val accent = MaterialTheme.colorScheme.secondary
                         Spacer(Modifier.height(10.dp))
                         Surface(
-                            color = GoldAccent.copy(alpha = 0.08f),
+                            color = accent.copy(alpha = 0.08f),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, GoldAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(
                                     text = "Settings mein option nahi dikh raha?",
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = GoldAccent
+                                    color = accent
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
@@ -710,7 +897,7 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Call, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Call, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Auto-Answer Incoming Calls", style = MaterialTheme.typography.titleSmall)
                             }
@@ -723,7 +910,10 @@ fun SettingsScreen(
                         Switch(
                             checked = settings.autoAnswerCalls,
                             onCheckedChange = onToggleAutoAnswerCalls,
-                            colors = SwitchDefaults.colors(checkedThumbColor = PureBlack, checkedTrackColor = GoldAccent),
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                checkedTrackColor = MaterialTheme.colorScheme.primary
+                            ),
                             modifier = Modifier.testTag("auto_answer_calls_switch")
                         )
                     }
@@ -739,10 +929,10 @@ fun SettingsScreen(
                     else -> "NOT LINKED"
                 }
                 val badgeColor = when {
-                    dataPackStatus.isConnected -> EmeraldReady
-                    dataPackStatus.isVerifying -> SkyInfo
+                    dataPackStatus.isConnected -> MaterialTheme.colorScheme.secondary
+                    dataPackStatus.isVerifying -> MaterialTheme.colorScheme.tertiary
                     !dataPackStatus.uriString.isNullOrBlank() -> MaterialTheme.colorScheme.error
-                    else -> GoldAccent
+                    else -> MaterialTheme.colorScheme.secondary
                 }
                 SettingsSectionCard(title = "Data Files (OBB / Data Pack)", icon = Icons.Default.FolderOpen) {
                     Row(
@@ -788,7 +978,7 @@ fun SettingsScreen(
                                 Text(
                                     text = "${dataPackStatus.formattedSize}  •  $typeLabel",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = GoldAccent
+                                    color = MaterialTheme.colorScheme.secondary
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(
@@ -811,8 +1001,11 @@ fun SettingsScreen(
                     Button(
                         onClick = { dataPackPicker.launch(arrayOf("*/*")) },
                         enabled = !dataPackStatus.isVerifying,
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("select_data_pack_button")
@@ -820,7 +1013,7 @@ fun SettingsScreen(
                         if (dataPackStatus.isVerifying) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(16.dp),
-                                color = PureBlack,
+                                color = MaterialTheme.colorScheme.onPrimary,
                                 strokeWidth = 2.dp
                             )
                             Spacer(Modifier.width(8.dp))
@@ -866,28 +1059,87 @@ fun SettingsScreen(
                 }
             }
 
-            // Appearance & Storage
+            // Appearance & Storage (Apple Music Frosted Themes)
             item(key = "appearance_storage") {
-                SettingsSectionCard(title = "Appearance & Local Data", icon = Icons.Default.DarkMode) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Obsidian Dark Theme", style = MaterialTheme.typography.titleSmall)
-                            Text("Matches Goldy's pure black & white G logo", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val accent = MaterialTheme.colorScheme.secondary
+                SettingsSectionCard(title = "Apple Music Themes & Storage", icon = Icons.Default.DarkMode) {
+                    Text(
+                        text = "Choose your frosted glass theme (Obsidian, Mocha Cream, Sky & Navy, or Ivory):",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    AppThemeStyle.entries.forEach { style ->
+                        val selected = settings.themeStyle == style
+                        val (bgSwatch, accentSwatch) = when (style) {
+                            AppThemeStyle.OBSIDIAN_DARK -> PureBlack to PureWhite
+                            AppThemeStyle.MOCHA_CREAM -> CreamBg to CreamPrimary
+                            AppThemeStyle.SKY_FROST -> SkyBg to SkyNavyPrimary
+                            AppThemeStyle.CLEAN_LIGHT -> PureWhite to PureBlack
                         }
-                        Switch(
-                            checked = settings.darkTheme,
-                            onCheckedChange = onToggleDarkTheme,
-                            colors = SwitchDefaults.colors(checkedThumbColor = PureBlack, checkedTrackColor = GoldAccent)
-                        )
+                        val secondarySwatch = when (style) {
+                            AppThemeStyle.OBSIDIAN_DARK -> GoldAccent
+                            AppThemeStyle.MOCHA_CREAM -> CreamSecondary
+                            AppThemeStyle.SKY_FROST -> SkyAccentBlue
+                            AppThemeStyle.CLEAN_LIGHT -> PureBlack
+                        }
+                        Surface(
+                            onClick = { onSelectThemeStyle(style) },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (selected) accent.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .minimumInteractiveComponentSize()
+                                .border(
+                                    width = if (selected) 1.5.dp else 1.dp,
+                                    color = if (selected) accent else MaterialTheme.colorScheme.outlineVariant,
+                                    shape = RoundedCornerShape(16.dp)
+                                )
+                                .testTag("theme_option_${style.code}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .background(bgSwatch, RoundedCornerShape(9.dp))
+                                        .border(1.5.dp, secondarySwatch, RoundedCornerShape(9.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(12.dp)
+                                            .background(accentSwatch, RoundedCornerShape(4.dp))
+                                    )
+                                }
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = style.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = style.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(Icons.Default.CheckCircle, contentDescription = "Selected theme", tint = accent)
+                                }
+                            }
+                        }
                     }
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
                             onClick = onClearChat,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -896,7 +1148,7 @@ fun SettingsScreen(
                         }
                         OutlinedButton(
                             onClick = onClearProjects,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -909,12 +1161,13 @@ fun SettingsScreen(
 
             // Brand About Card
             item(key = "about") {
+                val glass = LocalGoldyGlass.current
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = PureBlack,
+                    shape = RoundedCornerShape(22.dp),
+                    color = glass.pillSurface,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+                        .border(1.dp, glass.pillBorder, RoundedCornerShape(22.dp))
                 ) {
                     Row(
                         modifier = Modifier.padding(18.dp),
@@ -928,17 +1181,17 @@ fun SettingsScreen(
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontFamily = GothicDisplayFontFamily
                                 ),
-                                color = PureWhite
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
                                 "Created by Faiz • Built for ${settings.userName}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = GoldAccent
+                                color = MaterialTheme.colorScheme.secondary
                             )
                             Text(
                                 "English • हिन्दी • Hinglish • Offline Ready",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = PureWhite.copy(alpha = 0.72f)
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -956,16 +1209,18 @@ private fun SettingsSectionCard(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     content: @Composable () -> Unit
 ) {
+    val glass = LocalGoldyGlass.current
     Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(22.dp),
         color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .border(1.dp, glass.pillBorder.copy(alpha = 0.45f), RoundedCornerShape(22.dp))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(18.dp))
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             }

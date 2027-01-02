@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import android.content.Context
+import com.example.data.AppThemeStyle
 import com.example.data.AssistantLanguage
 import com.example.data.AssistantSettings
 import com.example.data.EngineMode
@@ -26,19 +27,24 @@ class SettingsRepository(context: Context) {
             prefs.edit().putFloat(KEY_SPEECH_RATE, rate).putFloat(KEY_SPEECH_PITCH, pitch)
                 .putBoolean(KEY_VOICE_TUNED, true).apply()
         }
+        val legacyDark = prefs.getBoolean(KEY_DARK_THEME, true)
+        val loadedTheme = AppThemeStyle.fromCode(prefs.getString(KEY_THEME_STYLE, null), darkFallback = legacyDark)
         return AssistantSettings(
         userName = prefs.getString(KEY_USER_NAME, "Faiz")?.takeIf { it.isNotBlank() } ?: "Faiz",
         wakeWord = prefs.getString(KEY_WAKE_WORD, "Hey Goldy")?.takeIf { it.isNotBlank() } ?: "Hey Goldy",
         language = AssistantLanguage.fromCode(prefs.getString(KEY_LANGUAGE, AssistantLanguage.HINGLISH.code)),
         engineMode = EngineMode.fromCode(prefs.getString(KEY_ENGINE_MODE, EngineMode.HYBRID.code)),
         voiceTone = VoiceTone.fromCode(prefs.getString(KEY_VOICE_TONE, VoiceTone.NORMAL.code)),
-        useAiFemaleVoice = prefs.getBoolean(KEY_AI_FEMALE_VOICE, true),
+        preferredGeminiVoice = prefs.getString(KEY_PREFERRED_GEMINI_VOICE, "Auto")?.ifBlank { "Auto" } ?: "Auto",
+        preferredSystemVoice = prefs.getString(KEY_PREFERRED_SYSTEM_VOICE, "Auto")?.ifBlank { "Auto" } ?: "Auto",
+        useAiFemaleVoice = prefs.getBoolean(KEY_AI_FEMALE_VOICE, false),
         wakeWordEnabled = prefs.getBoolean(KEY_WAKE_ENABLED, true),
         autoSpeakEnabled = prefs.getBoolean(KEY_AUTO_SPEAK, true),
         subtitlesEnabled = prefs.getBoolean(KEY_SUBTITLES_ENABLED, true),
         speechRate = rate,
         speechPitch = pitch,
-        darkTheme = prefs.getBoolean(KEY_DARK_THEME, true),
+        darkTheme = loadedTheme == AppThemeStyle.OBSIDIAN_DARK,
+        themeStyle = loadedTheme,
         floatingOverlayEnabled = prefs.getBoolean(KEY_FLOATING_OVERLAY, false),
         autoAnswerCalls = prefs.getBoolean(KEY_AUTO_ANSWER_CALLS, false),
         dataPackUri = prefs.getString(KEY_DATA_PACK_URI, "").orEmpty(),
@@ -58,6 +64,7 @@ class SettingsRepository(context: Context) {
             wakeWord = next.wakeWord.trim().ifBlank { "Hey Goldy" },
             speechRate = next.speechRate.coerceIn(0.6f, 1.6f),
             speechPitch = next.speechPitch.coerceIn(0.6f, 1.5f),
+            darkTheme = next.themeStyle == AppThemeStyle.OBSIDIAN_DARK,
             dataPackSizeBytes = next.dataPackSizeBytes.coerceAtLeast(0L)
         )
         prefs.edit()
@@ -66,6 +73,8 @@ class SettingsRepository(context: Context) {
             .putString(KEY_LANGUAGE, clean.language.code)
             .putString(KEY_ENGINE_MODE, clean.engineMode.code)
             .putString(KEY_VOICE_TONE, clean.voiceTone.code)
+            .putString(KEY_PREFERRED_GEMINI_VOICE, clean.preferredGeminiVoice)
+            .putString(KEY_PREFERRED_SYSTEM_VOICE, clean.preferredSystemVoice)
             .putBoolean(KEY_AI_FEMALE_VOICE, clean.useAiFemaleVoice)
             .putBoolean(KEY_WAKE_ENABLED, clean.wakeWordEnabled)
             .putBoolean(KEY_AUTO_SPEAK, clean.autoSpeakEnabled)
@@ -73,6 +82,7 @@ class SettingsRepository(context: Context) {
             .putFloat(KEY_SPEECH_RATE, clean.speechRate)
             .putFloat(KEY_SPEECH_PITCH, clean.speechPitch)
             .putBoolean(KEY_DARK_THEME, clean.darkTheme)
+            .putString(KEY_THEME_STYLE, clean.themeStyle.code)
             .putBoolean(KEY_FLOATING_OVERLAY, clean.floatingOverlayEnabled)
             .putBoolean(KEY_AUTO_ANSWER_CALLS, clean.autoAnswerCalls)
             .putString(KEY_DATA_PACK_URI, clean.dataPackUri)
@@ -92,6 +102,8 @@ class SettingsRepository(context: Context) {
         const val KEY_LANGUAGE = "language"
         const val KEY_ENGINE_MODE = "engine_mode"
         const val KEY_VOICE_TONE = "voice_tone"
+        const val KEY_PREFERRED_GEMINI_VOICE = "preferred_gemini_voice"
+        const val KEY_PREFERRED_SYSTEM_VOICE = "preferred_system_voice"
         const val KEY_AI_FEMALE_VOICE = "ai_female_voice"
         const val KEY_VOICE_TUNED = "voice_tuned_v153"
         const val KEY_WAKE_ENABLED = "wake_enabled"
@@ -100,6 +112,7 @@ class SettingsRepository(context: Context) {
         const val KEY_SPEECH_RATE = "speech_rate"
         const val KEY_SPEECH_PITCH = "speech_pitch"
         const val KEY_DARK_THEME = "dark_theme"
+        const val KEY_THEME_STYLE = "theme_style"
         const val KEY_FLOATING_OVERLAY = "floating_overlay_enabled"
         const val KEY_AUTO_ANSWER_CALLS = "auto_answer_calls"
         const val KEY_DATA_PACK_URI = "data_pack_uri"

@@ -127,10 +127,10 @@ fun GoldyVoiceOrb(
     )
 
     val ringColor = when (voiceState) {
-        is VoiceListenState.ActiveListening -> GoldAccent
-        is VoiceListenState.Speaking -> PureWhite
-        is VoiceListenState.WakeListening -> GoldAccent.copy(alpha = 0.7f)
-        is VoiceListenState.Processing -> GoldAccent.copy(alpha = 0.85f)
+        is VoiceListenState.ActiveListening -> MaterialTheme.colorScheme.secondary
+        is VoiceListenState.Speaking -> MaterialTheme.colorScheme.primary
+        is VoiceListenState.WakeListening -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f)
+        is VoiceListenState.Processing -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
         is VoiceListenState.Error -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.outline
     }

@@ -549,7 +549,10 @@ private fun CallManagerDialog(
                 )
                 Button(
                     onClick = { onPlaceCall(target) },
-                    colors = ButtonDefaults.buttonColors(containerColor = PureWhite, contentColor = PureBlack),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Default.CallMade, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -612,7 +615,7 @@ private fun ConnectorRowCard(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = if (item.isEnabled) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (item.isEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -641,8 +644,8 @@ private fun ConnectorRowCard(
                     checked = item.isEnabled,
                     onCheckedChange = onToggle,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = PureBlack,
-                        checkedTrackColor = GoldAccent
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
                     ),
                     modifier = Modifier.testTag("connector_switch_${item.id.key}")
                 )
@@ -657,8 +660,8 @@ private fun ConnectorRowCard(
                     enabled = item.isAvailable,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = PureWhite,
-                        contentColor = PureBlack
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     modifier = Modifier.testTag("connector_run_${item.id.key}")
@@ -719,7 +722,7 @@ fun AppLauncherSubScreen(
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = GoldAccent,
+                focusedBorderColor = MaterialTheme.colorScheme.secondary,
                 unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
             ),
             modifier = Modifier.fillMaxWidth()
@@ -750,14 +753,14 @@ fun AppLauncherSubScreen(
                                 .background(MaterialTheme.colorScheme.surfaceVariant),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Apps, contentDescription = null, tint = GoldAccent, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Default.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(app.label, style = MaterialTheme.typography.titleSmall)
                             Text(app.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Text("Open", style = MaterialTheme.typography.labelLarge, color = GoldAccent)
+                        Text("Open", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.secondary)
                     }
                 }
             }

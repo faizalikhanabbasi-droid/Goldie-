@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.union
 import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
@@ -120,6 +121,7 @@ import com.example.ui.screens.VoiceHomeScreen
 import com.example.ui.screens.WebAppPlayerScreen
 import com.example.ui.screens.WebsiteMakerScreen
 import com.example.ui.theme.GoldyTheme
+import com.example.ui.theme.LocalGoldyGlass
 import com.example.ui.theme.PureBlack
 import com.example.ui.theme.PureWhite
 
@@ -236,6 +238,7 @@ fun GoldyApp(
     val screenShareState by vm.screenShareState.collectAsStateWithLifecycle()
     val ultraPackInfo by vm.ultraPackInfo.collectAsStateWithLifecycle()
     val ultraPackProgress by vm.ultraPackProgress.collectAsStateWithLifecycle()
+    val deviceTtsVoices by vm.deviceTtsVoices.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -412,7 +415,8 @@ fun GoldyApp(
         }
     }
 
-    GoldyTheme(darkTheme = settings.darkTheme) {
+    GoldyTheme(darkTheme = settings.darkTheme, themeStyle = settings.themeStyle) {
+        val glass = LocalGoldyGlass.current
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -423,37 +427,54 @@ fun GoldyApp(
 
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.systemBars,
+                contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.ime),
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
                     if (!useRail && subScreen == null && !imeVisible) {
-                        androidx.compose.foundation.layout.Column {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, thickness = 1.dp)
-                            NavigationBar(
-                                containerColor = PureBlack,
-                                tonalElevation = 0.dp
+                        // Apple Music-inspired translucent floating frosted glass capsule bottom bar
+                        Box(
+                            modifier = Modifier
+                                .navigationBarsPadding()
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(30.dp),
+                                color = glass.pillSurface,
+                                tonalElevation = 6.dp,
+                                shadowElevation = 8.dp,
+                                modifier = Modifier.border(
+                                    width = 1.dp,
+                                    color = glass.pillBorder,
+                                    shape = RoundedCornerShape(30.dp)
+                                )
                             ) {
-                                GOLDY_NAV_ITEMS.forEach { item ->
-                                    val selected = activeTab == item.tab
-                                    NavigationBarItem(
-                                        selected = selected,
-                                        onClick = { vm.selectTab(item.tab) },
-                                        icon = {
-                                            Icon(
-                                                imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
-                                                contentDescription = item.label
-                                            )
-                                        },
-                                        label = { Text(item.label, style = MaterialTheme.typography.labelMedium) },
-                                        colors = NavigationBarItemDefaults.colors(
-                                            selectedIconColor = PureBlack,
-                                            selectedTextColor = PureWhite,
-                                            indicatorColor = PureWhite,
-                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                        ),
-                                        modifier = Modifier.testTag(item.testTag)
-                                    )
+                                NavigationBar(
+                                    containerColor = Color.Transparent,
+                                    tonalElevation = 0.dp,
+                                    windowInsets = WindowInsets(0, 0, 0, 0)
+                                ) {
+                                    GOLDY_NAV_ITEMS.forEach { item ->
+                                        val selected = activeTab == item.tab
+                                        NavigationBarItem(
+                                            selected = selected,
+                                            onClick = { vm.selectTab(item.tab) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) item.selectedIcon else item.unselectedIcon,
+                                                    contentDescription = item.label
+                                                )
+                                            },
+                                            label = { Text(item.label, style = MaterialTheme.typography.labelMedium) },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                                indicatorColor = MaterialTheme.colorScheme.primary,
+                                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                            ),
+                                            modifier = Modifier.testTag(item.testTag)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -465,11 +486,10 @@ fun GoldyApp(
                         .fillMaxSize()
                         .padding(innerPadding)
                         .consumeWindowInsets(innerPadding)
-                        .imePadding()
                 ) {
                     if (useRail && subScreen == null) {
                         NavigationRail(
-                            containerColor = PureBlack,
+                            containerColor = glass.pillSurface,
                             header = {
                                 GoldyLogoMark(size = 40.dp, cornerRadius = 10.dp)
                             },
@@ -488,9 +508,9 @@ fun GoldyApp(
                                     },
                                     label = { Text(item.label) },
                                     colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = PureBlack,
-                                        selectedTextColor = PureWhite,
-                                        indicatorColor = PureWhite,
+                                        selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primary,
                                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     ),
@@ -817,6 +837,10 @@ fun GoldyApp(
                                 onUpdateGeminiApiKey = vm::updateGeminiApiKey,
                                 onTestGeminiApiKey = vm::testGeminiApiKey,
                                 onSelectVoiceTone = vm::updateVoiceTone,
+                                onSelectGeminiVoice = vm::updatePreferredGeminiVoice,
+                                deviceTtsVoices = deviceTtsVoices,
+                                onSelectSystemVoice = vm::selectSystemVoice,
+                                onRefreshDeviceVoices = vm::refreshDeviceVoices,
                                 onToggleAiFemaleVoice = vm::updateUseAiFemaleVoice,
                                 onToggleWakeWord = { wantOn ->
                                     if (wantOn && !hasMicPermission) {
@@ -828,6 +852,7 @@ fun GoldyApp(
                                 onUpdateSpeechRate = vm::updateSpeechRate,
                                 onUpdateSpeechPitch = vm::updateSpeechPitch,
                                 onToggleDarkTheme = vm::updateDarkTheme,
+                                onSelectThemeStyle = vm::updateThemeStyle,
                                 onTestVoice = vm::testVoiceGreeting,
                                 onOpenSystemTtsSettings = vm::openSystemTtsSettings,
                                 isScreenAccessEnabled = isScreenAccessEnabled,

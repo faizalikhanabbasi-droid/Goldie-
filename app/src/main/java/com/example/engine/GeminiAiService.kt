@@ -158,16 +158,16 @@ class GeminiAiService(private val context: Context) {
             "a fiery, dramatic, sassy young female voice assistant who still calls the user 'Sir' (e.g. 'Ugh seriously Sir?!', 'Hadd hoti hai Sir!'), while ALWAYS answering accurately. Always use feminine grammar in Hindi/Hinglish (main kar rahi hoon, bol rahi hoon)."
     }
 
-    private val ttsModels = mutableMapOf<VoiceTone, GenerativeModel>()
+    private val ttsModels = mutableMapOf<String, GenerativeModel>()
 
     @OptIn(PublicPreviewAPI::class)
-    private fun getTtsModel(tone: VoiceTone): GenerativeModel =
-        ttsModels.getOrPut(tone) {
+    private fun getTtsModel(voiceName: String): GenerativeModel =
+        ttsModels.getOrPut(voiceName) {
             Firebase.ai.generativeModel(
                 modelName = "gemini-3.8-flash-lite-tts",
                 generationConfig = generationConfig {
                     responseModalities = listOf(ResponseModality.AUDIO)
-                    speechConfig = SpeechConfig(Voice(tone.geminiVoiceName))
+                    speechConfig = SpeechConfig(Voice(voiceName))
                 }
             )
         }
@@ -281,17 +281,26 @@ class GeminiAiService(private val context: Context) {
 
         val isCodingTask = Regex("""\b(code|coding|kotlin|python|java|javascript|typescript|react|node|express|fastapi|sql|html|css|debug|fix bug|refactor|algorithm|api|backend|compose|flutter|script|program|build app|website)\b""", RegexOption.IGNORE_CASE)
             .containsMatchIn(query)
+        val isLogicalTask = LogicalThinkingEngine.isLogicalThinkingQuery(query)
+        val reasonedPrompt = buildString {
+            append(LogicalThinkingEngine.buildCloudReasoningDirective(query))
+            append("\n")
+            append(prompt)
+        }
         return completeText(
             systemInstruction = systemPromptForTone(voiceTone),
-            prompt = prompt,
-            primaryModel = if (isCodingTask) "gemini-4-hydrogen" else "gemini-3.5-flash-lite",
-            primaryLevel = if (isCodingTask) ThinkingLevel.MEDIUM else ThinkingLevel.MINIMAL,
-            fallbackModel = if (isCodingTask) "gemini-3.5-flash-lite" else "gemini-4-hydrogen",
+            prompt = reasonedPrompt,
+            primaryModel = if (isCodingTask || isLogicalTask) "gemini-4-hydrogen" else "gemini-3.5-flash-lite",
+            primaryLevel = when {
+                isCodingTask || isLogicalTask -> ThinkingLevel.HIGH
+                else -> ThinkingLevel.MEDIUM
+            },
+            fallbackModel = if (isCodingTask || isLogicalTask) "gemini-3.5-flash-lite" else "gemini-4-hydrogen",
             fallbackLevel = ThinkingLevel.LOW,
             maxTokens = if (isCodingTask) 8192 else 2048,
             bitmap = attachedBitmap,
             onPartial = onPartial,
-            timeoutMs = if (isCodingTask) 40_000L else 14_000L
+            timeoutMs = if (isCodingTask) 40_000L else if (isLogicalTask) 18_000L else 14_000L
         )
     }
 
@@ -377,7 +386,8 @@ class GeminiAiService(private val context: Context) {
     suspend fun synthesizeFemaleVoice(
         text: String,
         tone: VoiceTone,
-        language: AssistantLanguage
+        language: AssistantLanguage,
+        preferredVoiceName: String? = null
     ): Result<Pair<ByteArray, String>> {
         val rawClean = text
             .replace(Regex("(?m)^#{1,6}\\s*"), "")
@@ -392,6 +402,11 @@ class GeminiAiService(private val context: Context) {
         } else rawClean
         if (cleanText.isEmpty()) return Result.failure(IllegalArgumentException("Empty text for TTS"))
 
+        val selectedVoice = preferredVoiceName
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() && !it.equals("Auto", ignoreCase = true) }
+            ?: tone.geminiVoiceName
+
         val langHint = when (language) {
             AssistantLanguage.HINDI -> "Indian Hindi"
             AssistantLanguage.HINGLISH -> "natural Indian Hinglish"
@@ -399,20 +414,20 @@ class GeminiAiService(private val context: Context) {
         }
         val stylePrompt = when (tone) {
             VoiceTone.NORMAL ->
-                "Read aloud in a relaxed, casual, natural everyday young woman's voice ($langHint). Balanced pace, friendly and human."
+                "Read aloud in a relaxed, natural everyday voice ($langHint). Balanced pace, friendly and human."
             VoiceTone.POLITE ->
-                "Read aloud in a VERY soft, hushed, gentle, respectful, sweet young woman's voice ($langHint). Slow down slightly, sound calm, kind, and deeply polite."
+                "Read aloud in a very soft, gentle, respectful, sweet voice ($langHint). Calm, kind, and deeply polite."
             VoiceTone.FLIRTY ->
-                "Read aloud in a playful, teasing, breathy, smiling, warmly flirty young woman's voice ($langHint). Add expressive musical intonation, soft playful pauses, and mischievous charm."
+                "Read aloud in a playful, teasing, warm, charming voice ($langHint). Expressive musical intonation."
             VoiceTone.ANGRY ->
-                "Read aloud in an unmistakably ANNOYED, sharp, fiery, exasperated, sassy young woman's voice ($langHint). Faster punchy pacing, loud exasperated emphasis, dramatic attitude — do NOT sound calm or sweet!"
+                "Read aloud in an annoyed, sharp, fiery, dramatic sassy voice ($langHint). Fast punchy pacing."
         }
         val prompt = "$stylePrompt Say ONLY this exact line:\n\"$cleanText\""
 
         if (useRest()) {
             return restService.synthesizeSpeech(
                 text = cleanText,
-                voiceName = tone.geminiVoiceName,
+                voiceName = selectedVoice,
                 stylePrompt = stylePrompt
             )
         }
@@ -421,7 +436,7 @@ class GeminiAiService(private val context: Context) {
         repeat(2) { attempt ->
             try {
                 val response = withTimeout(TTS_TIMEOUT_MS) {
-                    getTtsModel(tone).generateContent(prompt)
+                    getTtsModel(selectedVoice).generateContent(prompt)
                 }
                 val audioPart = response.candidates
                     .asSequence()
@@ -439,6 +454,15 @@ class GeminiAiService(private val context: Context) {
                 lastErr = e
                 Log.w(TAG, "Gemini expressive TTS attempt ${attempt + 1} failed", e)
             }
+        }
+        // Fallback smoothly to user's saved free AI Studio API key if Firebase TTS fails
+        if (hasApiKey()) {
+            val restAttempt = restService.synthesizeSpeech(
+                text = cleanText,
+                voiceName = selectedVoice,
+                stylePrompt = stylePrompt
+            )
+            if (restAttempt.isSuccess) return restAttempt
         }
         return Result.failure(lastErr ?: IllegalStateException("Expressive TTS unavailable."))
     }

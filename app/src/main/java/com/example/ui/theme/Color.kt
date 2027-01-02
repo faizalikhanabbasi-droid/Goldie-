@@ -39,3 +39,28 @@ val LightSurfaceElevated = Color(0xFFEAEAEA)
 val LightInk = Color(0xFF000000)
 val LightMuted = Color(0xFF525252)
 val LightBorder = Color(0xFFD4D4D4)
+
+// Apple Music Mocha Cream Theme (warm brownish ice-cream, vanilla latte & toasted cocoa)
+val CreamBg = Color(0xFFF5EDE2)
+val CreamHeaderGlow = Color(0xFFE9D8C4)
+val CreamSurface = Color(0xFFFCF7F0)
+val CreamSurfaceElevated = Color(0xFFEFE1D0)
+val CreamSurfaceHigh = Color(0xFFE3CEB6)
+val CreamPrimary = Color(0xFF5C3A21) // Deep Espresso Brown
+val CreamSecondary = Color(0xFFB37444) // Warm Caramel Cream
+val CreamInk = Color(0xFF2B1B10)
+val CreamMuted = Color(0xFF70533E)
+val CreamBorder = Color(0xFFD8C2AA)
+
+// Apple Music Sky & Navy Theme (sky blue, crisp frosted white & midnight dark blue)
+val SkyBg = Color(0xFFEEF7FF)
+val SkyHeaderGlow = Color(0xFFD3ECFF)
+val SkySurface = Color(0xFFFFFFFF)
+val SkySurfaceElevated = Color(0xFFDCEFFF)
+val SkySurfaceHigh = Color(0xFFC2E2FF)
+val SkyNavyPrimary = Color(0xFF0A2347) // Deep Midnight Navy Blue
+val SkyAccentBlue = Color(0xFF0284C7) // Vivid Sky Blue
+val SkyInk = Color(0xFF0A1D37)
+val SkyMuted = Color(0xFF3E5E84)
+val SkyBorder = Color(0xFFB8DAFB)
+

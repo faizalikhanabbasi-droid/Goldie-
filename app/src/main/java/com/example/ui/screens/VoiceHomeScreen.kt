@@ -106,12 +106,10 @@ import com.example.engine.PendingAttachment
 import com.example.ui.components.GoldyLogoMark
 import com.example.ui.components.GoldyVoiceOrb
 import com.example.ui.components.StatusPill
-import com.example.ui.theme.EmeraldReady
-import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.GoldyTypography
 import com.example.ui.theme.GothicDisplayFontFamily
-import com.example.ui.theme.PureBlack
-import com.example.ui.theme.PureWhite
-import com.example.ui.theme.SkyInfo
+import com.example.ui.theme.LocalGoldyGlass
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -170,7 +168,12 @@ fun VoiceHomeScreen(
         if (uri != null) onAttachUri(uri, AttachmentKind.FILE)
     }
 
+    val glass = LocalGoldyGlass.current
+
     LaunchedEffect(messages.size, streamingReply, voiceState, imeVisible) {
+        if (imeVisible) {
+            delay(90)
+        }
         val total = listState.layoutInfo.totalItemsCount
         if (total > 0) {
             listState.animateScrollToItem(total - 1)
@@ -237,7 +240,7 @@ fun VoiceHomeScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        PureBlack,
+                        glass.headerGlowTop,
                         MaterialTheme.colorScheme.background,
                         MaterialTheme.colorScheme.background
                     )
@@ -250,7 +253,7 @@ fun VoiceHomeScreen(
                 .widthIn(max = 640.dp)
                 .align(Alignment.TopCenter)
         ) {
-            // Top bar with pure black & white G brand mark + sleek single-line Liquid Glass controls
+            // Top bar with pure brand mark + Apple Music frosted glass quick controls
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -272,7 +275,7 @@ fun VoiceHomeScreen(
                     Text(
                         text = "By Faiz • For ${settings.userName}",
                         style = MaterialTheme.typography.labelSmall,
-                        color = GoldAccent.copy(alpha = 0.78f),
+                        color = MaterialTheme.colorScheme.secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -282,9 +285,9 @@ fun VoiceHomeScreen(
                 Surface(
                     onClick = onToggleEngineMode,
                     shape = RoundedCornerShape(50),
-                    color = Color(0xFF161820),
+                    color = glass.pillSurface,
                     modifier = Modifier
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                        .border(1.dp, glass.pillBorder, RoundedCornerShape(50))
                         .testTag("engine_mode_toggle")
                 ) {
                     Row(
@@ -294,7 +297,7 @@ fun VoiceHomeScreen(
                         Icon(
                             imageVector = Icons.Outlined.OfflineBolt,
                             contentDescription = "AI Engine Mode",
-                            tint = if (settings.engineMode == EngineMode.OFFLINE_ONLY) EmeraldReady else SkyInfo,
+                            tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(Modifier.width(3.dp))
@@ -313,9 +316,9 @@ fun VoiceHomeScreen(
                 Surface(
                     onClick = onCycleLanguage,
                     shape = RoundedCornerShape(50),
-                    color = Color(0xFF161820),
+                    color = glass.pillSurface,
                     modifier = Modifier
-                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50))
+                        .border(1.dp, glass.pillBorder, RoundedCornerShape(50))
                         .testTag("language_cycle_button")
                 ) {
                     Row(
@@ -325,7 +328,7 @@ fun VoiceHomeScreen(
                         Icon(
                             imageVector = Icons.Default.Language,
                             contentDescription = "Switch language",
-                            tint = GoldAccent,
+                            tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(Modifier.width(3.dp))
@@ -420,14 +423,14 @@ fun VoiceHomeScreen(
 
                         AnimatedVisibility(visible = partialTranscript.isNotBlank()) {
                             Surface(
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier.padding(bottom = 8.dp)
                             ) {
                                 Text(
                                     text = "“$partialTranscript”",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = GoldAccent,
+                                    color = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                                 )
                             }
@@ -436,12 +439,12 @@ fun VoiceHomeScreen(
                         // Mic permission callout if not yet granted
                         if (!hasMicPermission) {
                             Surface(
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 6.dp)
-                                    .border(1.dp, GoldAccent.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                                    .border(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -450,7 +453,7 @@ fun VoiceHomeScreen(
                                     Icon(
                                         imageVector = Icons.Default.Mic,
                                         contentDescription = null,
-                                        tint = GoldAccent,
+                                        tint = MaterialTheme.colorScheme.secondary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(Modifier.width(10.dp))
@@ -464,8 +467,8 @@ fun VoiceHomeScreen(
                                     Button(
                                         onClick = onRequestMicPermission,
                                         colors = ButtonDefaults.buttonColors(
-                                            containerColor = PureWhite,
-                                            contentColor = PureBlack
+                                            containerColor = MaterialTheme.colorScheme.primary,
+                                            contentColor = MaterialTheme.colorScheme.onPrimary
                                         ),
                                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                         modifier = Modifier.testTag("grant_mic_button")
@@ -476,32 +479,22 @@ fun VoiceHomeScreen(
                             }
                         }
 
-                        // Continuous Wake Word Bar (Liquid Glass style)
+                        // Continuous Wake Word Bar (Apple Music Frosted Glass style)
                         if (!imeVisible) Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = Color(0xFF101218),
+                            shape = RoundedCornerShape(22.dp),
+                            color = glass.pillSurface,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(
-                                    width = 1.dp,
-                                    brush = Brush.horizontalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = if (settings.wakeWordEnabled) 0.48f else 0.18f),
-                                            Color.White.copy(alpha = 0.08f),
-                                            Color.White.copy(alpha = if (settings.wakeWordEnabled) 0.36f else 0.16f)
-                                        )
-                                    ),
-                                    shape = RoundedCornerShape(20.dp)
-                                )
+                                .border(1.dp, glass.pillBorder, RoundedCornerShape(22.dp))
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Hearing,
                                     contentDescription = null,
-                                    tint = if (settings.wakeWordEnabled) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    tint = if (settings.wakeWordEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp)
                                 )
                                 Spacer(Modifier.width(10.dp))
@@ -518,15 +511,15 @@ fun VoiceHomeScreen(
                                     Text(
                                         text = "Also wakes on: Jarvis • Friday • Ultron • Vision",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (settings.wakeWordEnabled) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (settings.wakeWordEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Switch(
                                     checked = settings.wakeWordEnabled,
                                     onCheckedChange = onToggleWakeWord,
                                     colors = SwitchDefaults.colors(
-                                        checkedThumbColor = PureBlack,
-                                        checkedTrackColor = GoldAccent
+                                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                                        checkedTrackColor = MaterialTheme.colorScheme.primary
                                     ),
                                     modifier = Modifier.testTag("wake_word_switch")
                                 )
@@ -563,11 +556,11 @@ fun VoiceHomeScreen(
                 if (messages.isEmpty() && streamingReply == null) {
                     item(key = "empty_hint") {
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(22.dp),
                             color = MaterialTheme.colorScheme.surface,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                                .border(1.dp, glass.pillBorder, RoundedCornerShape(22.dp))
                         ) {
                             Column(
                                 modifier = Modifier.padding(18.dp),
@@ -576,7 +569,7 @@ fun VoiceHomeScreen(
                                 Icon(
                                     imageVector = Icons.Default.GraphicEq,
                                     contentDescription = null,
-                                    tint = GoldAccent,
+                                    tint = MaterialTheme.colorScheme.secondary,
                                     modifier = Modifier.size(28.dp)
                                 )
                                 Spacer(Modifier.height(8.dp))
@@ -637,12 +630,12 @@ fun VoiceHomeScreen(
             AnimatedVisibility(visible = pendingAttachment != null) {
                 pendingAttachment?.let { att ->
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 4.dp)
-                            .border(1.dp, GoldAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .border(1.dp, glass.pillBorder, RoundedCornerShape(16.dp))
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -662,8 +655,8 @@ fun VoiceHomeScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(38.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(PureBlack),
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.primary),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -673,7 +666,7 @@ fun VoiceHomeScreen(
                                             AttachmentKind.FILE -> Icons.AutoMirrored.Filled.InsertDriveFile
                                         },
                                         contentDescription = null,
-                                        tint = GoldAccent,
+                                        tint = MaterialTheme.colorScheme.onPrimary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -713,119 +706,129 @@ fun VoiceHomeScreen(
                 }
             }
 
-            // Bottom command input bar with Attach + Speaker toggle
+            // Bottom Apple Music Frosted Pill command input bar (rises directly above keyboard)
             val canSend = inputText.isNotBlank() || pendingAttachment != null
-            Row(
+            Surface(
+                shape = RoundedCornerShape(30.dp),
+                color = glass.pillSurface,
+                tonalElevation = 4.dp,
+                shadowElevation = 4.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .border(1.dp, glass.pillBorder, RoundedCornerShape(30.dp))
             ) {
-                IconButton(
-                    onClick = { showAttachSheet = true },
+                Row(
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .testTag("chat_attach_button")
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Attach photo, video, file, or open creative tools",
-                        tint = PureWhite,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-
-                Spacer(Modifier.width(4.dp))
-
-                IconButton(
-                    onClick = onToggleAutoSpeak,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                        .testTag("chat_speaker_toggle")
-                ) {
-                    Icon(
-                        imageVector = if (settings.autoSpeakEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                        contentDescription = if (settings.autoSpeakEnabled) "Mute speaker replies" else "Unmute speaker replies",
-                        tint = if (settings.autoSpeakEnabled) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                Spacer(Modifier.width(6.dp))
-
-                OutlinedTextField(
-                    value = inputText,
-                    onValueChange = { inputText = it },
-                    placeholder = {
-                        Text(
-                            text = when {
-                                pendingAttachment != null -> "Add a question about this ${pendingAttachment.kind.badge.lowercase()}…"
-                                settings.language == AssistantLanguage.HINDI -> "गोल्डी से कुछ कहें…"
-                                settings.language == AssistantLanguage.HINGLISH -> "Goldy se kuch bolein…"
-                                else -> "Ask Goldy…"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                    IconButton(
+                        onClick = { showAttachSheet = true },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .testTag("chat_attach_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Attach photo, video, file, or open creative tools",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp)
                         )
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(24.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = GoldAccent,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(
-                        onSend = {
+                    }
+
+                    Spacer(Modifier.width(4.dp))
+
+                    IconButton(
+                        onClick = onToggleAutoSpeak,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .testTag("chat_speaker_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (settings.autoSpeakEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                            contentDescription = if (settings.autoSpeakEnabled) "Mute speaker replies" else "Unmute speaker replies",
+                            tint = if (settings.autoSpeakEnabled) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    Spacer(Modifier.width(6.dp))
+
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        placeholder = {
+                            Text(
+                                text = when {
+                                    pendingAttachment != null -> "Add a question about this ${pendingAttachment.kind.badge.lowercase()}…"
+                                    settings.language == AssistantLanguage.HINDI -> "गोल्डी से कुछ कहें…"
+                                    settings.language == AssistantLanguage.HINGLISH -> "Goldy se kuch bolein…"
+                                    else -> "Ask Goldy…"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.secondary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                        ),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(
+                            onSend = {
+                                if (canSend) {
+                                    onSubmitCommand(inputText)
+                                    inputText = ""
+                                }
+                            }
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("command_input")
+                    )
+
+                    Spacer(Modifier.width(6.dp))
+
+                    val showStop = voiceState is VoiceListenState.ActiveListening || voiceState is VoiceListenState.Speaking
+                    IconButton(
+                        onClick = {
                             if (canSend) {
                                 onSubmitCommand(inputText)
                                 inputText = ""
+                            } else if (!hasMicPermission) {
+                                onRequestMicPermission()
+                            } else {
+                                onOrbClick()
                             }
-                        }
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("command_input")
-                )
-
-                Spacer(Modifier.width(6.dp))
-
-                val showStop = voiceState is VoiceListenState.ActiveListening || voiceState is VoiceListenState.Speaking
-                IconButton(
-                    onClick = {
-                        if (canSend) {
-                            onSubmitCommand(inputText)
-                            inputText = ""
-                        } else if (!hasMicPermission) {
-                            onRequestMicPermission()
-                        } else {
-                            onOrbClick()
-                        }
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .background(if (showStop) GoldAccent else PureWhite)
-                        .testTag("send_or_mic_button")
-                ) {
-                    Icon(
-                        imageVector = when {
-                            canSend -> Icons.AutoMirrored.Filled.Send
-                            showStop -> Icons.Default.Stop
-                            else -> Icons.Default.Mic
                         },
-                        contentDescription = if (canSend) "Send command" else "Voice input",
-                        tint = PureBlack,
-                        modifier = Modifier.size(22.dp)
-                    )
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .background(if (showStop) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary)
+                            .testTag("send_or_mic_button")
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                canSend -> Icons.AutoMirrored.Filled.Send
+                                showStop -> Icons.Default.Stop
+                                else -> Icons.Default.Mic
+                            },
+                            contentDescription = if (canSend) "Send command" else "Voice input",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
@@ -849,11 +852,13 @@ fun VoiceHomeScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
+                val sec = MaterialTheme.colorScheme.secondary
+                val ter = MaterialTheme.colorScheme.tertiary
                 AttachOptionRow(
                     icon = Icons.Default.Image,
                     title = "Photo",
                     subtitle = "Attach an image for Goldy to analyze",
-                    accent = SkyInfo,
+                    accent = sec,
                     tag = "attach_option_photo",
                     onClick = {
                         showAttachSheet = false
@@ -864,7 +869,7 @@ fun VoiceHomeScreen(
                     icon = Icons.Default.Videocam,
                     title = "Video",
                     subtitle = "Attach a video (analyzes keyframe & details)",
-                    accent = SkyInfo,
+                    accent = sec,
                     tag = "attach_option_video",
                     onClick = {
                         showAttachSheet = false
@@ -875,7 +880,7 @@ fun VoiceHomeScreen(
                     icon = Icons.AutoMirrored.Filled.InsertDriveFile,
                     title = "File / Code / Document",
                     subtitle = "Attach TXT, HTML, JSON, PDF, code or ZIP",
-                    accent = PureWhite,
+                    accent = MaterialTheme.colorScheme.onPrimary,
                     tag = "attach_option_file",
                     onClick = {
                         showAttachSheet = false
@@ -886,7 +891,7 @@ fun VoiceHomeScreen(
                     icon = Icons.Default.ViewInAr,
                     title = "3D Model Studio",
                     subtitle = "Create, rotate, recolor & export .OBJ 3D models 100% offline",
-                    accent = GoldAccent,
+                    accent = sec,
                     tag = "attach_option_3d_studio",
                     onClick = {
                         showAttachSheet = false
@@ -897,7 +902,7 @@ fun VoiceHomeScreen(
                     icon = Icons.Default.Videocam,
                     title = "Video Studio",
                     subtitle = "Real video edit: trim, speed, cinematic grades + Gemini edit plan",
-                    accent = GoldAccent,
+                    accent = sec,
                     tag = "attach_option_video_studio",
                     onClick = {
                         showAttachSheet = false
@@ -908,7 +913,7 @@ fun VoiceHomeScreen(
                     icon = Icons.Default.Code,
                     title = "AI Coding Studio",
                     subtitle = "Write, fix, debug & explain code (Python, Kotlin, JS, Java, C++)",
-                    accent = EmeraldReady,
+                    accent = ter,
                     tag = "attach_option_coding_studio",
                     onClick = {
                         showAttachSheet = false
@@ -919,7 +924,7 @@ fun VoiceHomeScreen(
                     icon = Icons.Default.Android,
                     title = "Code / HTML / ZIP → APK",
                     subtitle = "Convert web code or ZIP archive into app project",
-                    accent = EmeraldReady,
+                    accent = ter,
                     tag = "attach_option_apk",
                     onClick = {
                         showAttachSheet = false
@@ -930,7 +935,7 @@ fun VoiceHomeScreen(
                     icon = Icons.Default.AutoAwesome,
                     title = "AI Style Remix Studio",
                     subtitle = "Noir, Anime, Cyberpunk & Sketch • No deepfake/face-swap",
-                    accent = GoldAccent,
+                    accent = sec,
                     tag = "attach_option_style_remix",
                     onClick = {
                         showAttachSheet = false
@@ -995,7 +1000,7 @@ private fun AttachOptionRow(
                 modifier = Modifier
                     .size(42.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(PureBlack),
+                    .background(MaterialTheme.colorScheme.primary),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -1027,13 +1032,14 @@ private fun QuickCommandChip(
     icon: ImageVector,
     onClick: () -> Unit
 ) {
+    val glass = LocalGoldyGlass.current
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        color = glass.pillSurface,
         modifier = Modifier.border(
             1.dp,
-            MaterialTheme.colorScheme.outlineVariant,
+            glass.pillBorder,
             RoundedCornerShape(50)
         )
     ) {
@@ -1044,7 +1050,7 @@ private fun QuickCommandChip(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = GoldAccent,
+                tint = MaterialTheme.colorScheme.secondary,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(Modifier.width(6.dp))
@@ -1066,6 +1072,7 @@ private fun ChatBubble(
     onDeleteClick: (() -> Unit)? = null
 ) {
     val isUser = message.role == "user"
+    val glass = LocalGoldyGlass.current
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = if (isUser) Alignment.End else Alignment.Start
@@ -1094,17 +1101,17 @@ private fun ChatBubble(
             }
             Surface(
                 shape = RoundedCornerShape(
-                    topStart = if (isUser) 18.dp else 6.dp,
-                    topEnd = if (isUser) 6.dp else 18.dp,
-                    bottomStart = 18.dp,
-                    bottomEnd = 18.dp
+                    topStart = if (isUser) 20.dp else 8.dp,
+                    topEnd = if (isUser) 8.dp else 20.dp,
+                    bottomStart = 20.dp,
+                    bottomEnd = 20.dp
                 ),
-                color = if (isUser) PureWhite else MaterialTheme.colorScheme.surfaceVariant,
+                color = if (isUser) MaterialTheme.colorScheme.primary else glass.pillSurface,
                 modifier = if (!isUser) {
                     Modifier.border(
                         1.dp,
-                        MaterialTheme.colorScheme.outlineVariant,
-                        RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 18.dp)
+                        glass.pillBorder,
+                        RoundedCornerShape(topStart = 8.dp, topEnd = 20.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
                     )
                 } else Modifier
             ) {
@@ -1112,24 +1119,16 @@ private fun ChatBubble(
                     Text(
                         text = message.text,
                         style = MaterialTheme.typography.bodyLarge,
-                        color = if (isUser) PureBlack else MaterialTheme.colorScheme.onSurface
+                        color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                     )
                     if (!isUser) {
                         Spacer(Modifier.height(4.dp))
                         val badgeColor = when (message.engineBadge) {
-                            "GEMINI" -> SkyInfo
-                            "WEB" -> EmeraldReady
-                            "CONNECTOR" -> EmeraldReady
-                            "SKILL" -> GoldAccent
-                            "VOICE" -> GoldAccent
-                            "GOLDY" -> GoldAccent
-                            "JARVIS" -> SkyInfo
-                            "FRIDAY" -> EmeraldReady
+                            "GEMINI", "JARVIS", "CODE" -> MaterialTheme.colorScheme.tertiary
+                            "WEB", "CONNECTOR", "FRIDAY", "AUTO" -> MaterialTheme.colorScheme.secondary
                             "ULTRON" -> Color(0xFFA78BFA)
                             "VISION" -> Color(0xFFFB7185)
-                            "CODE" -> SkyInfo
-                            "AUTO" -> EmeraldReady
-                            "CONFIG" -> GoldAccent
+                            "SKILL", "VOICE", "GOLDY", "CONFIG" -> MaterialTheme.colorScheme.secondary
                             else -> MaterialTheme.colorScheme.onSurfaceVariant
                         }
                         val baseLabel = when (message.engineBadge) {
@@ -1174,7 +1173,7 @@ private fun ChatBubble(
                                     Icon(
                                         imageVector = if (isSpeakingThis) Icons.Default.StopCircle else Icons.AutoMirrored.Filled.VolumeUp,
                                         contentDescription = if (isSpeakingThis) "Stop speaking" else "Speak reply aloud",
-                                        tint = if (isSpeakingThis) GoldAccent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (isSpeakingThis) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }

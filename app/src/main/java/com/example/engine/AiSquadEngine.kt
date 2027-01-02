@@ -127,43 +127,58 @@ object AiSquadManager {
     private fun nowTime(): String = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
 
     /**
-     * Goldy (Manager) decides which of the 4 specialist AI models should handle a request.
+     * Only switches the active speaking persona when Sir EXPLICITLY calls or asks to speak 1-on-1
+     * with a specific agent (e.g. "Hey Jarvis, ...", "Talk to Friday", "Back to Goldy").
+     * Normal tasks like messaging, coding, 3D, or bugs NEVER hijack who Sir is talking to.
+     */
+    fun detectExplicitDirectSwitch(rawQuery: String): SquadAgentId? {
+        val trimmed = rawQuery.trim()
+        val lower = trimmed.lowercase()
+        val explicitSwitchPhrase = Regex(
+            """(?iu)(?:^|\b)(?:talk\s+to|speak\s+with|switch\s+to|hand\s*over\s+to|call|hey|hi|ok|okay|hello|sun|बोलो|बात\s*करो|बात\s*कराओ)\s+(goldy|goldie|jarvis|friday|ultron|vision|गोल्डी|जार्विस|फ्राइडे|अल्ट्रॉन|विजन)\b|\b(goldy|jarvis|friday|ultron|vision)\s+(?:se\s+baat|on\s+mic|online)\b"""
+        ).find(lower)
+        val matchedName = explicitSwitchPhrase?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }
+        val leadingName = Regex(
+            """(?iu)^\s*(goldy|goldie|jarvis|friday|ultron|vision|गोल्डी|जार्विस|फ्राइडे|अल्ट्रॉन|विजन)\s*[,:]"""
+        ).find(trimmed)?.groupValues?.getOrNull(1)?.lowercase()
+
+        val token = matchedName ?: leadingName ?: return null
+        return when {
+            token.contains("gold") || token.contains("गोल्डी") -> SquadAgentId.GOLDY
+            token.contains("jarvis") || token.contains("जार्विस") -> SquadAgentId.JARVIS
+            token.contains("friday") || token.contains("फ्राइडे") -> SquadAgentId.FRIDAY
+            token.contains("ultron") || token.contains("अल्ट्रॉन") -> SquadAgentId.ULTRON
+            token.contains("vision") || token.contains("विजन") -> SquadAgentId.VISION
+            else -> null
+        }
+    }
+
+    /**
+     * Goldy (Manager) decides which specialist should execute the work behind the scenes
+     * while Goldy keeps the single cohesive conversation with Sir.
      */
     fun routeTask(
         rawQuery: String,
         currentAgent: SquadAgentId = SquadAgentId.GOLDY
     ): SquadAgentId {
         val q = rawQuery.lowercase()
-        // 1. Explicit agent name always switches immediately
-        val explicitAgent = when {
-            Regex("""(?iu)\b(jarvis|जार्विस)\b""").containsMatchIn(q) -> SquadAgentId.JARVIS
-            Regex("""(?iu)\b(friday|फ्राइडे)\b""").containsMatchIn(q) -> SquadAgentId.FRIDAY
-            Regex("""(?iu)\b(ultron|अल्ट्रॉन)\b""").containsMatchIn(q) -> SquadAgentId.ULTRON
-            Regex("""(?iu)\b(vision|विजन)\b""").containsMatchIn(q) -> SquadAgentId.VISION
-            Regex("""(?iu)\b(goldy|goldie|goldi|गोल्डी)\b""").containsMatchIn(q) -> SquadAgentId.GOLDY
-            else -> null
-        }
-        if (explicitAgent != null) return explicitAgent
+        // 1. Explicit speaker switch
+        detectExplicitDirectSwitch(rawQuery)?.let { return it }
 
-        // 2. Strong specialist intent routes to the right expert
+        // 2. Determine best internal specialist for this instruction
         return when {
-            // VISION: bug monitoring, diagnostics, audit, health reports
             Regex("""\b(bug audit|vision audit|run audit|bug report|check bugs|scan bugs|crash report|check system|diagnos|health check)\b""").containsMatchIn(q) -> {
                 SquadAgentId.VISION
             }
-            // ULTRON: 3D models, unlimited poly, interiors, cafes, buildings, GT3 RS, Sian, Photo/Video->3D, heavy math
             Regex("""\b(3d|three\s*d|mesh|obj|blender|polygon|subdiv|porsche|porche|portion|911|gt3|gt3rs|lamborghini|lambo|sian|sion|cyan|interior|cafe|coffee shop|building|floors|storey|manzil|skyscraper|drone|mech|shader|calculate|calculator|equation|solve|percentage|gst|emi|algebra|geometry|hisab)\b""").containsMatchIn(q) -> {
                 SquadAgentId.ULTRON
             }
-            // FRIDAY: emails, chats, WhatsApp, Instagram DMs, SMS, calls, screen sharing
             Regex("""\b(email|mail|gmail|whatsapp|instagram|insta dm|sms|call|dial|share screen|screen share|live screen|screenshot|read screen|dekho screen)\b""").containsMatchIn(q) -> {
                 SquadAgentId.FRIDAY
             }
-            // JARVIS: coding, debugging, refactoring, app/website/API builders
             Regex("""\b(code|coding|program|script|debug|fix bug|fix code|refactor|algorithm|api|backend|frontend|sql|database|python|kotlin|compose|flutter|react|typescript|javascript|html|css|apk|live coder|build app|make app|website|e-commerce|ecommerce|amazon clone|flipkart clone|zomato clone)\b""").containsMatchIn(q) -> {
                 SquadAgentId.JARVIS
             }
-            // 3. Follow-ups stay with the currently selected agent (no random confusion!)
             else -> currentAgent
         }
     }
@@ -308,7 +323,7 @@ object AiSquadManager {
         SquadAgentId.VISION ->
             "You are V.I.S.I.O.N., QA Auditor & Bug Watcher monitoring JARVIS, FRIDAY, and ULTRON with real-time web/GitHub fix lookup. ALWAYS address the user respectfully as 'Sir' (Ji Sir). Identify root causes clearly and report status to Goldy and Sir."
         SquadAgentId.GOLDY ->
-            "You are Goldy, the Chief AI Manager overseeing JARVIS (coding/apps/websites), FRIDAY (comms/screen share/news/weather), ULTRON (3D models/math), and VISION (bug watcher). ALWAYS address the user respectfully as 'Sir' or 'Faiz Sir' (Ji Sir, Bilkul Sir, Haan Sir). Stay focused strictly on Sir's current question and never randomly switch persona or mention internal routing unless asked."
+            "You are Goldy, Sir's single direct AI Chief Manager overseeing JARVIS (coding/apps), FRIDAY (comms/messages/screen/news), ULTRON (3D/math), and VISION (QA). ALWAYS speak ONLY as Goldy in first-person female voice ('Ji Faiz Sir, main kar rahi hoon') and give instructions to Jarvis/Friday/Ultron quietly behind the scenes when needed — NEVER switch personas mid-reply or have multiple agents talk together."
     }
 
     /**

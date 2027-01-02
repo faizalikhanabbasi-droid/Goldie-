@@ -50,23 +50,30 @@ class GeminiApiKeyService(context: Context) {
     suspend fun testKey(): Result<String> = withContext(Dispatchers.IO) {
         val key = apiKey()
         if (key.isEmpty()) return@withContext Result.failure(IllegalStateException("No Gemini API key saved yet."))
-        try {
-            val body = JSONObject().put("contents", JSONArray().put(
-                JSONObject().put("role", "user").put("parts", JSONArray().put(
-                    JSONObject().put("text", "Reply with exactly: Goldy ready")
-                ))
-            )).put("generation_config", JSONObject().put("max_output_tokens", 32))
-            val response = execute(
-                url = "$BASE_URL/models/$CHAT_PRIMARY:generateContent",
-                key = key,
-                body = body.toString()
-            )
-            val text = extractText(response)
-            if (text.isBlank()) Result.failure(IllegalStateException("Key accepted, but model returned no text."))
-            else Result.success("Connected • ${text.take(60)}")
-        } catch (e: Exception) {
-            Result.failure(friendlyError(e))
+        val testModels = listOf(PUBLIC_CHAT_PRIMARY, CHAT_PRIMARY, PUBLIC_CHAT_FALLBACK).distinct()
+        var lastError: Exception? = null
+        for (model in testModels) {
+            try {
+                val body = JSONObject().put("contents", JSONArray().put(
+                    JSONObject().put("role", "user").put("parts", JSONArray().put(
+                        JSONObject().put("text", "Reply with exactly: Goldy ready")
+                    ))
+                )).put("generation_config", JSONObject().put("max_output_tokens", 32))
+                val response = execute(
+                    url = "$BASE_URL/models/$model:generateContent",
+                    key = key,
+                    body = body.toString()
+                )
+                val text = extractText(response)
+                if (text.isNotBlank()) return@withContext Result.success("Connected ($model) • ${text.take(60)}")
+                lastError = IllegalStateException("Key accepted, but $model returned no text.")
+            } catch (e: Exception) {
+                val friendly = friendlyError(e)
+                lastError = friendly
+                if (!isRetryable(friendly)) return@withContext Result.failure(friendly)
+            }
         }
+        Result.failure(lastError ?: IllegalStateException("Could not verify Gemini API key."))
     }
 
     suspend fun generateText(
@@ -83,7 +90,12 @@ class GeminiApiKeyService(context: Context) {
     ): Result<String> {
         val key = apiKey()
         if (key.isEmpty()) return Result.failure(IllegalStateException("Gemini API key is not set."))
-        val models = listOf(primaryModel to primaryLevel, fallbackModel to fallbackLevel).distinctBy { it.first }
+        val models = listOf(
+            primaryModel to primaryLevel,
+            fallbackModel to fallbackLevel,
+            PUBLIC_CHAT_PRIMARY to "LOW",
+            PUBLIC_CHAT_FALLBACK to "LOW"
+        ).distinctBy { it.first }
         var lastError: Exception? = null
         for ((index, entry) in models.withIndex()) {
             val (model, thinkingLevel) = entry
@@ -214,11 +226,24 @@ class GeminiApiKeyService(context: Context) {
                 .put("data", encodeBitmap(bitmap))))
         }
         parts.put(JSONObject().put("text", prompt))
+        val genConfig = JSONObject().put("max_output_tokens", maxOutputTokens)
+        when {
+            model.contains("gemini-3") || model.contains("gemini-4") -> {
+                genConfig.put("thinking_config", JSONObject().put("thinking_level", thinkingLevel))
+            }
+            model.contains("gemini-2.5") -> {
+                val budget = when (thinkingLevel.uppercase()) {
+                    "HIGH" -> 4096
+                    "MEDIUM" -> 1536
+                    "LOW" -> 512
+                    else -> 0
+                }
+                genConfig.put("thinking_config", JSONObject().put("thinking_budget", budget))
+            }
+        }
         val body = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
-            .put("generation_config", JSONObject()
-                .put("max_output_tokens", maxOutputTokens)
-                .put("thinking_config", JSONObject().put("thinking_level", thinkingLevel)))
+            .put("generation_config", genConfig)
         if (!systemInstruction.isNullOrBlank()) {
             body.put("system_instruction", JSONObject().put(
                 "parts", JSONArray().put(JSONObject().put("text", systemInstruction))
@@ -291,8 +316,9 @@ class GeminiApiKeyService(context: Context) {
 
     private fun isRetryable(e: Exception): Boolean {
         val msg = e.message.orEmpty().lowercase()
-        return e is IOException || "429" in msg || "503" in msg || "504" in msg ||
-            "quota" in msg || "timeout" in msg || "exceeded" in msg
+        return e is IOException || "404" in msg || "429" in msg || "503" in msg || "504" in msg ||
+            "not found" in msg || "not supported" in msg || "quota" in msg ||
+            "timeout" in msg || "exceeded" in msg
     }
 
     private fun extractText(response: JSONObject, trim: Boolean = true): String {
@@ -330,10 +356,16 @@ class GeminiApiKeyService(context: Context) {
         const val TAG = "GeminiApiKeyService"
         const val KEY_API_KEY = "gemini_api_key"
         const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+        const val PUBLIC_CHAT_PRIMARY = "gemini-2.5-flash"
+        const val PUBLIC_CHAT_FALLBACK = "gemini-2.0-flash"
         const val CHAT_PRIMARY = "gemini-3.5-flash-lite"
         const val CHAT_FALLBACK = "gemini-4-hydrogen"
         const val IMAGE_MODEL = "gemini-nano-banana-2.1"
-        val TTS_MODELS = listOf("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts")
+        val TTS_MODELS = listOf(
+            "gemini-2.5-flash-preview-tts",
+            "gemini-3.8-flash-lite-tts",
+            "gemini-3.8-flash-tts"
+        )
         val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
     }
 }

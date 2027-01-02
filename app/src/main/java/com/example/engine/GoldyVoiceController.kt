@@ -18,6 +18,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.util.Log
 import com.example.data.AssistantLanguage
+import com.example.data.DeviceTtsVoiceInfo
 import com.example.data.VoiceTone
 import java.io.File
 import java.nio.ByteBuffer
@@ -126,9 +127,10 @@ class GoldyVoiceController(
     private var ttsReady = false
     private var usingGoogleEngine = true
     private var currentLanguage: AssistantLanguage = AssistantLanguage.HINGLISH
-    private var speechRate: Float = 0.94f
-    private var speechPitch: Float = 1.06f
+    private var speechRate: Float = 1.00f
+    private var speechPitch: Float = 1.00f
     private var currentTone: VoiceTone = VoiceTone.NORMAL
+    private var currentSystemVoiceName: String = "Auto"
     private var isListening = false
     private var currentWakeMode = false
     private var currentSelectedVoiceName: String = "Auto"
@@ -138,6 +140,7 @@ class GoldyVoiceController(
     private var mediaPlayer: MediaPlayer? = null
     private var activeSessionId: Long = 0L
     private var playbackCancelled = AtomicBoolean(false)
+    var onVoicesLoaded: ((List<DeviceTtsVoiceInfo>) -> Unit)? = null
     private var currentTempFile: File? = null
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var focusRequest: AudioFocusRequest? = null
@@ -203,7 +206,9 @@ class GoldyVoiceController(
             configureAudioRouting()
             applyTtsConfig()
             setupProgressListener()
-            Log.d(TAG, "TTS initialized successfully (Google Engine: $usingGoogleEngine, Voice: $currentSelectedVoiceName)")
+            val voicesList = getAvailableSystemVoices()
+            mainHandler.post { onVoicesLoaded?.invoke(voicesList) }
+            Log.d(TAG, "TTS initialized successfully (Google Engine: $usingGoogleEngine, Voices: ${voicesList.size}, Selected: $currentSelectedVoiceName)")
         } else {
             Log.w(TAG, "TTS init failed with status=$status (wasGoogle=$usingGoogleEngine)")
             if (usingGoogleEngine) {
@@ -292,19 +297,106 @@ class GoldyVoiceController(
         })
     }
 
+    fun getAvailableSystemVoices(): List<DeviceTtsVoiceInfo> {
+        val engine = tts ?: return emptyList()
+        val rawVoices = runCatching { engine.voices }.getOrNull()?.toList().orEmpty()
+        if (rawVoices.isEmpty()) return emptyList()
+
+        return rawVoices
+            .asSequence()
+            .distinctBy { it.name }
+            .map { v ->
+                val n = v.name.lowercase()
+                val langCode = v.locale.language.lowercase()
+                val countryCode = v.locale.country.uppercase()
+                val langDisplay = buildString {
+                    val base = when (langCode) {
+                        "hi" -> "Hindi"
+                        "en" -> "English"
+                        "ur" -> "Urdu"
+                        "pa" -> "Punjabi"
+                        "bn" -> "Bengali"
+                        "ta" -> "Tamil"
+                        "te" -> "Telugu"
+                        "mr" -> "Marathi"
+                        else -> v.locale.getDisplayLanguage(Locale.ENGLISH).ifBlank { langCode.uppercase() }
+                    }
+                    append(base)
+                    if (countryCode.isNotBlank()) append(" ($countryCode)")
+                }
+                val genderOrTag = when {
+                    n.contains("#female") || n.contains("_female") || n.contains("-female") ||
+                        n.contains("-x-enc") || n.contains("-x-ena") || n.contains("-x-ene") ||
+                        n.contains("-x-hia") || n.contains("-x-hic") || n.contains("-x-sfb") ||
+                        n.contains("-x-iob") || n.contains("-x-iom") || n.contains("wavenet-a") ||
+                        n.contains("wavenet-c") || n.contains("wavenet-e") -> "Female"
+                    n.contains("#male") || n.contains("_male") || n.contains("-male") ||
+                        n.contains("-x-end") || n.contains("-x-hid") || n.contains("-x-sfg") ||
+                        n.contains("-x-hie") || n.contains("wavenet-b") || n.contains("wavenet-d") -> "Male"
+                    n.contains("network") -> "Cloud"
+                    else -> "Voice"
+                }
+                val shortCode = v.name
+                    .substringAfter("-x-", "")
+                    .substringBefore("-local")
+                    .substringBefore("-network")
+                    .uppercase()
+                    .take(6)
+                val offlineReady = !v.isNetworkConnectionRequired
+                val title = buildString {
+                    append(genderOrTag)
+                    if (shortCode.isNotBlank()) append(" • $shortCode")
+                    if (offlineReady) append(" • Offline") else append(" • Online")
+                }
+                DeviceTtsVoiceInfo(
+                    voiceName = v.name,
+                    displayTitle = title,
+                    languageLabel = langDisplay,
+                    isOfflineReady = offlineReady,
+                    qualityScore = v.quality
+                )
+            }
+            .sortedWith(
+                compareByDescending<DeviceTtsVoiceInfo> { it.isOfflineReady }
+                    .thenBy {
+                        val l = it.languageLabel.lowercase()
+                        when {
+                            l.startsWith("hindi") -> 0
+                            l.startsWith("english (in)") -> 1
+                            l.startsWith("english") -> 2
+                            l.startsWith("urdu") || l.startsWith("punjabi") -> 3
+                            else -> 4
+                        }
+                    }
+                    .thenByDescending { it.qualityScore }
+                    .thenBy { it.languageLabel }
+                    .thenBy { it.displayTitle }
+            )
+            .take(40)
+            .toList()
+    }
+
     fun updateVoiceSettings(
         language: AssistantLanguage,
         rate: Float,
         pitch: Float,
-        tone: VoiceTone = currentTone
+        tone: VoiceTone = currentTone,
+        systemVoiceName: String = currentSystemVoiceName
     ) {
         val nextRate = rate.coerceIn(0.6f, 1.6f)
         val nextPitch = pitch.coerceIn(0.6f, 1.5f)
-        if (currentLanguage != language || speechRate != nextRate || speechPitch != nextPitch || currentTone != tone) {
+        val cleanVoice = systemVoiceName.ifBlank { "Auto" }
+        if (currentLanguage != language ||
+            speechRate != nextRate ||
+            speechPitch != nextPitch ||
+            currentTone != tone ||
+            currentSystemVoiceName != cleanVoice
+        ) {
             currentLanguage = language
             speechRate = nextRate
             speechPitch = nextPitch
             currentTone = tone
+            currentSystemVoiceName = cleanVoice
             configDirty = true
             applyTtsConfig()
         }
@@ -315,32 +407,45 @@ class GoldyVoiceController(
         if (!ttsReady) return
         configDirty = false
         val targetLocale = Locale.forLanguageTag(currentLanguage.ttsLocaleTag)
-        val result = engine.setLanguage(targetLocale)
-        if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-            val fallbackResult = engine.setLanguage(Locale.forLanguageTag("en-IN"))
-            if (fallbackResult == TextToSpeech.LANG_MISSING_DATA || fallbackResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                engine.setLanguage(Locale.US)
-            }
-        }
 
-        // Pick highest fidelity natural FEMALE voice available on device
-        runCatching {
-            val bestVoice = pickBestNaturalFemaleVoice(engine, targetLocale)
-            if (bestVoice != null) {
-                engine.voice = bestVoice
-                currentSelectedVoiceName = bestVoice.name
-                Log.d(TAG, "Selected Female Voice: ${bestVoice.name} (quality=${bestVoice.quality}) for ${targetLocale.toLanguageTag()}")
+        val chosenExact = if (!currentSystemVoiceName.equals("Auto", ignoreCase = true)) {
+            runCatching { engine.voices?.firstOrNull { it.name == currentSystemVoiceName } }.getOrNull()
+        } else null
+
+        if (chosenExact != null) {
+            runCatching {
+                engine.setLanguage(chosenExact.locale)
+                engine.voice = chosenExact
+                currentSelectedVoiceName = chosenExact.name
+                Log.d(TAG, "Applied User Phone Voice: ${chosenExact.name} (${chosenExact.locale.toLanguageTag()})")
+            }
+        } else {
+            val result = engine.setLanguage(targetLocale)
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                val fallbackResult = engine.setLanguage(Locale.forLanguageTag("en-IN"))
+                if (fallbackResult == TextToSpeech.LANG_MISSING_DATA || fallbackResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    engine.setLanguage(Locale.US)
+                }
+            }
+            // Pick highest fidelity offline-friendly female voice available on device
+            runCatching {
+                val bestVoice = pickBestNaturalFemaleVoice(engine, targetLocale)
+                if (bestVoice != null) {
+                    engine.voice = bestVoice
+                    currentSelectedVoiceName = bestVoice.name
+                    Log.d(TAG, "Selected Female Voice: ${bestVoice.name} (quality=${bestVoice.quality}) for ${targetLocale.toLanguageTag()}")
+                }
             }
         }
 
         val (rateMul, pitchOffset) = when (currentTone) {
             VoiceTone.NORMAL -> 1.00f to 0.00f
-            VoiceTone.POLITE -> 0.96f to 0.01f
-            VoiceTone.FLIRTY -> 0.97f to 0.02f
-            VoiceTone.ANGRY -> 1.06f to -0.02f
+            VoiceTone.POLITE -> 0.96f to 0.02f
+            VoiceTone.FLIRTY -> 0.97f to 0.04f
+            VoiceTone.ANGRY -> 1.08f to -0.04f
         }
-        engine.setSpeechRate((speechRate * rateMul).coerceIn(0.80f, 1.25f))
-        engine.setPitch((speechPitch + pitchOffset).coerceIn(0.92f, 1.12f))
+        engine.setSpeechRate((speechRate * rateMul).coerceIn(0.65f, 1.50f))
+        engine.setPitch((speechPitch + pitchOffset).coerceIn(0.65f, 1.45f))
     }
 
     private fun pickBestNaturalFemaleVoice(engine: TextToSpeech, targetLocale: Locale): Voice? {
@@ -355,6 +460,11 @@ class GoldyVoiceController(
             var score = 0
             val name = voice.name.lowercase()
 
+            // Strongly prefer offline downloaded packs so replies work without internet or API keys
+            if (!voice.isNetworkConnectionRequired) {
+                score += 180
+            }
+
             // Country alignment (e.g., IN for Indian English or Hindi)
             if (voice.locale.country.equals(targetLocale.country, ignoreCase = true)) {
                 score += 100
@@ -368,9 +478,9 @@ class GoldyVoiceController(
                 Voice.QUALITY_LOW -> score -= 60
             }
 
-            // Prefer Google's neural / wavenet / network studio voices
+            // Prefer Google's neural / wavenet / natural voices
             if (name.contains("network") || name.contains("neural") || name.contains("wavenet")) {
-                score += 220
+                score += 140
             }
 
             // Strongly prefer known female voice identifiers in Google / Android TTS
@@ -480,8 +590,19 @@ class GoldyVoiceController(
                     override fun onResults(results: Bundle?) {
                         isListening = false
                         consecutiveWakeNetworkErrors = 0
-                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                        val text = matches?.firstOrNull().orEmpty().trim()
+                        val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                        val text = if (sessionWakeMode && matches.size > 1) {
+                            matches.firstOrNull { candidate ->
+                                val lc = candidate.lowercase()
+                                lc.contains("gold") || lc.contains("गोल्ड") ||
+                                    lc.contains("jarvis") || lc.contains("friday") ||
+                                    lc.contains("ultron") || lc.contains("vision")
+                            } ?: matches.firstOrNull().orEmpty()
+                        } else {
+                            matches.firstOrNull().orEmpty()
+                        }
                         if (text.isNotEmpty()) {
                             callbacks.onFinalText(text, sessionWakeMode)
                         } else {
@@ -499,13 +620,17 @@ class GoldyVoiceController(
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
 
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                val caps = cm?.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+                val hasInternet = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, language.speechLocaleTag)
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, language.speechLocaleTag)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, sessionWakeMode && preferOfflineNextWake)
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, sessionWakeMode && (preferOfflineNextWake || !hasInternet))
                     // Give generous pause/thinking time so mic doesn't shut off mid-sentence
                     putExtra(
                         RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,

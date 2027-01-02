@@ -167,19 +167,67 @@ enum class VoiceTone(
     }
 }
 
+enum class GeminiStudioVoice(
+    val voiceId: String,
+    val displayName: String,
+    val subtitle: String
+) {
+    AUTO("Auto", "Auto (Tone Match)", "Matches Normal / Polite / Flirty / Angry mood"),
+    AOEDE("Aoede", "Aoede • Female", "Breezy, natural studio female"),
+    KORE("Kore", "Kore • Female", "Warm, expressive & confident"),
+    ZEPHYR("Zephyr", "Zephyr • Female", "Bright, upbeat & lively"),
+    LEDA("Leda", "Leda • Female", "Soft, youthful & gentle"),
+    PUCK("Puck", "Puck • Male", "Friendly, energetic & crisp"),
+    CHARON("Charon", "Charon • Male", "Deep, calm & cinematic"),
+    FENRIR("Fenrir", "Fenrir • Male", "Bold, Jarvis-like authority");
+
+    companion object {
+        fun fromId(id: String?): GeminiStudioVoice =
+            entries.firstOrNull { it.voiceId.equals(id?.trim(), ignoreCase = true) } ?: AUTO
+    }
+}
+
+data class DeviceTtsVoiceInfo(
+    val voiceName: String,
+    val displayTitle: String,
+    val languageLabel: String,
+    val isOfflineReady: Boolean,
+    val qualityScore: Int
+)
+
+enum class AppThemeStyle(
+    val code: String,
+    val displayName: String,
+    val subtitle: String
+) {
+    OBSIDIAN_DARK("obsidian", "Obsidian Glass", "Deep black frosted glass"),
+    MOCHA_CREAM("mocha_cream", "Mocha Cream", "Ice-cream brown & warm cream"),
+    SKY_FROST("sky_frost", "Sky & Navy", "Sky blue, crisp white & dark blue"),
+    CLEAN_LIGHT("clean_light", "Ivory Frost", "Soft pure white glass");
+
+    companion object {
+        fun fromCode(code: String?, darkFallback: Boolean = true): AppThemeStyle =
+            entries.firstOrNull { it.code == code }
+                ?: if (darkFallback) OBSIDIAN_DARK else CLEAN_LIGHT
+    }
+}
+
 data class AssistantSettings(
     val userName: String = "Faiz",
     val wakeWord: String = "Hey Goldy",
     val language: AssistantLanguage = AssistantLanguage.HINGLISH,
     val engineMode: EngineMode = EngineMode.HYBRID,
     val voiceTone: VoiceTone = VoiceTone.NORMAL,
-    val useAiFemaleVoice: Boolean = true,
+    val preferredGeminiVoice: String = "Auto",
+    val preferredSystemVoice: String = "Auto",
+    val useAiFemaleVoice: Boolean = false,
     val wakeWordEnabled: Boolean = true,
     val autoSpeakEnabled: Boolean = true,
     val subtitlesEnabled: Boolean = true,
     val speechRate: Float = 1.00f,
     val speechPitch: Float = 1.00f,
     val darkTheme: Boolean = true,
+    val themeStyle: AppThemeStyle = AppThemeStyle.OBSIDIAN_DARK,
     val floatingOverlayEnabled: Boolean = false,
     val autoAnswerCalls: Boolean = false,
     val dataPackUri: String = "",
