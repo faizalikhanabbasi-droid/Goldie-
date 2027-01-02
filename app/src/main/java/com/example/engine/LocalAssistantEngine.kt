@@ -470,6 +470,20 @@ class LocalAssistantEngine(private val connectors: PhoneConnectorManager) {
                 openSubScreen = "PHONE_USE_AGENT"
             )
         }
+        if (containsAny(lower, "2gb", "2 gb", "expansion pack", "download pack", "pro engine", "blender pack", "termux pack", "ai pack")) {
+            return LocalCommandOutcome(
+                handled = true,
+                reply = localized(
+                    language,
+                    "Opening Pro Engine Expansion Pack (~2 GB) manager for you, $userName! Download deep Blender 3D assets, Termux root FS, and AI generator packs.",
+                    "Pro Engine Expansion Pack (~2 GB) मैनेजर खोल रहा हूँ $userName — Blender 3D एसेट्स, Termux और AI मॉडल्स डाउनलोड करें।",
+                    "Bilkul $userName! Pro Engine Expansion Pack (~2 GB) manager khol raha hoon — Blender 3D assets, Termux aur AI packs download kar lo!"
+                ),
+                engineBadge = "PRO",
+                actionLabel = "Expansion Pack",
+                openSubScreen = "EXPANSION_PACK"
+            )
+        }
         if (containsAny(lower, "in-app termux", "app termux", "built-in termux", "termux terminal", "linux shell", "python runner", "run python", "termux kholo")) {
             return LocalCommandOutcome(
                 handled = true,

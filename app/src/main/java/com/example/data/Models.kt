@@ -74,6 +74,7 @@ sealed interface SubScreen {
     data class ProjectViewer(val projectId: Long) : SubScreen
     data object SmartConnectHub : SubScreen
     data object TermuxTerminal : SubScreen
+    data object ExpansionPack : SubScreen
 }
 
 sealed interface VoiceListenState {

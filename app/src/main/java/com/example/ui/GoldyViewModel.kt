@@ -1341,6 +1341,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                         "UNLOCK_PHONE" -> _unlockRequestTick.value += 1
                         "SMART_CONNECT_HUB" -> openSubScreen(SubScreen.SmartConnectHub)
                         "TERMUX_TERMINAL" -> openSubScreen(SubScreen.TermuxTerminal)
+                        "EXPANSION_PACK" -> openSubScreen(SubScreen.ExpansionPack)
                     }
                     return@launch
                 }
