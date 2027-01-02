@@ -148,16 +148,16 @@ object AgentOrchestrator {
         return try {
             val prompt = task.prompt
             val cloudKey = com.example.engine.GeminiApiKeyService(context).apiKey()
-            val project: com.example.engine.FullStackProjectGenerator.GeneratedProject
+            var project: com.example.engine.FullStackProjectGenerator.GeneratedProject? = null
             val zipFile: java.io.File
             val codeData: String
 
             if (cloudKey.isNotBlank()) {
                 // Cloud AI: Gemini writes the full app code
-                val systemPrompt = """You are Jarvis, an expert full-stack developer. Build a complete, production-ready web app for: "$prompt". 
+                val systemPrompt = """You are Jarvis, an expert full-stack developer. Build a complete web app for: "$prompt".
 Return ONLY a JSON object with keys: name, summary, files (array of {path, content}), domain.
 Files must include index.html, styles.css, app.js, data.json, README.md.
-Make it beautiful, responsive, with real working JavaScript. No markdown fences, just raw JSON."""
+Make it beautiful, responsive, with working JavaScript. No markdown fences, just raw JSON."""
                 val aiResult = com.example.engine.GeminiAiService.generateText(
                     systemInstruction = systemPrompt,
                     prompt = prompt,
@@ -168,7 +168,6 @@ Make it beautiful, responsive, with real working JavaScript. No markdown fences,
                 )
                 if (aiResult.isSuccess) {
                     val aiText = aiResult.getOrThrow()
-                    // Try to parse JSON, fallback to offline generator if invalid
                     try {
                         val json = org.json.JSONObject(aiText)
                         val name = json.optString("name", "GoldyApp")
@@ -189,26 +188,24 @@ Make it beautiful, responsive, with real working JavaScript. No markdown fences,
                             name = name, summary = summary, files = files, domain = domain
                         )
                     } catch (e: Exception) {
-                        // JSON parse failed — use offline generator
                         project = FullStackProjectGenerator.generate(prompt, "User")
                     }
                 } else {
                     project = FullStackProjectGenerator.generate(prompt, "User")
                 }
-                zipFile = FullStackProjectGenerator.writeProjectZip(context, project)
-                codeData = project.files.joinToString("\n---\n") { "${it.path}:\n${it.content}" }
             } else {
-                // Offline: template-based generator
                 project = FullStackProjectGenerator.generate(prompt, "User")
-                zipFile = FullStackProjectGenerator.writeProjectZip(context, project)
-                codeData = project.files.joinToString("\n---\n") { "${it.path}:\n${it.content}" }
             }
+
+            val finalProject = project ?: FullStackProjectGenerator.generate(prompt, "User")
+            zipFile = FullStackProjectGenerator.writeProjectZip(context, finalProject)
+            codeData = finalProject.files.joinToString("\n---\n") { f -> "${f.path}:\n${f.content}" }
 
             AgentResult(
                 agent = "Jarvis",
                 type = "BUILD_APP",
                 success = true,
-                message = "App/website code ready (${project.files.size} files) ${if (cloudKey.isNotBlank()) "via Cloud AI" else "offline"}.",
+                message = "App/website code ready (${finalProject.files.size} files) ${if (cloudKey.isNotBlank()) "via Cloud AI" else "offline"}.",
                 file = zipFile,
                 data = codeData,
                 detail = zipFile.absolutePath

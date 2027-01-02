@@ -2210,7 +2210,7 @@ class GoldyViewModel(application: Application) : AndroidViewModel(application) {
                 primaryModel = "gemini-2.0-flash",
                 fallbackModel = "gemini-1.5-flash",
                 maxOutputTokens = 1024,
-                onPartial = { partial ->
+                onPartial = { partial: String ->
                     _cloudAIReply.value = partial
                     onPartial(partial)
                 },
