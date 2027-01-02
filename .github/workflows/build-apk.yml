@@ -75,13 +75,17 @@ jobs:
           compression-level: 0
 
       - name: Publish Direct APK to GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release delete latest --yes 2>/dev/null || true
-          git tag -d latest 2>/dev/null || true
-          git push origin :refs/tags/latest 2>/dev/null || true
-          gh release create latest release-out/Goldy-Assistant.apk \
-            --title "Goldy Assistant Latest (Direct APK)" \
-            --notes "Direct APK download. Tap Goldy-Assistant.apk below on your phone to install directly without extracting ZIP." \
-            --clobber || true
+        uses: softprops/action-gh-release@v2
+        if: success()
+        with:
+          tag_name: "v1.6.3"
+          name: "Goldy Assistant v1.6.3 (Direct APK)"
+          body: |
+            ### 🚀 Goldy Assistant v1.6.3 (Direct APK)
+            Direct installation file for Android:
+            - Click and download **`Goldy-Assistant.apk`** below to install directly on your phone.
+            - *No ZIP extraction or ZArchiver needed.*
+          draft: false
+          prerelease: false
+          files: |
+            release-out/Goldy-Assistant.apk
